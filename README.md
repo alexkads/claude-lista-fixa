@@ -24,6 +24,8 @@ Atalhos com o painel focado: `1`, `2`, `3` trocam o modelo e `m` abre o menu. Ta
 
 Em todos os modelos: quando o turno acabou com um passo em andamento, o painel diz **quem espera**: **Parada há N min / Aguardando sua resposta** só depois de um `AskUserQuestion`; **Em segundo plano** quando o turno abriu um `Monitor` ou um `Bash` com `run_in_background` (não é preciso responder); **Turno encerrado / Sem pergunta pendente** nos demais casos, **Concluída** com o tempo total depois do `wrap_up`, e uma versão curta quando o painel está minimizado.
 
+**O que roda em segundo plano** aparece dentro do cartão do passo atual: a descrição do `Bash` ou do `Monitor`, há quanto tempo roda, o comando (`$ …`), as três últimas linhas da saída (sem cores e com a barra de progresso só no estado mais recente) e há quanto tempo a saída mexeu. A cada 10 s o painel relê o fim do arquivo de saída. Quando chega a notificação de fim, o trabalho fica marcado como **terminou**, **falhou** ou **foi parado**. No modelo Compacto, no terminal e no painel minimizado sai uma linha só.
+
 O painel não recebe clique com o botão direito do mouse: o app desktop não entrega esse evento a um mod. Por isso o menu abre no **⋯**.
 
 ## Onde funciona

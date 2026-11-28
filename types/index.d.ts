@@ -25,6 +25,25 @@ export type Lista = {
   pergunta?: boolean
 }
 export type Modelo = 'linha' | 'foco' | 'compacto'
+/** Um Bash em segundo plano ou um Monitor que o turno deixou rodando. */
+export type Trabalho = {
+  /** id da tarefa (backgroundTaskId ou taskId do Monitor) */
+  id: string
+  tipo: 'comando' | 'monitor'
+  /** o `description` da chamada */
+  descricao: string
+  comando?: string
+  /** arquivo onde a saída do comando vai sendo escrita */
+  saida?: string
+  /** ms em que começou */
+  inicio: number
+  /** o passo que estava em andamento quando começou */
+  passo?: string
+  /** ms em que terminou, quando a notificação chegou */
+  fim?: number
+  /** completed, failed, killed ou stopped */
+  estado?: string
+}
 
 declare module 'claude-code' {
   interface PluginState {
@@ -33,6 +52,7 @@ declare module 'claude-code' {
       modelo: Shaped<Modelo>
       menuAberto: Shaped<boolean>
       feitosAbertos: Shaped<boolean>
+      trabalhos: Shaped<Trabalho[]>
     }
   }
 }
