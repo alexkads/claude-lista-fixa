@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
-import type { Lista, Modelo, Passo, Situacao } from '../types'
+import type { Lista, Modelo, Passo, Situacao, Trabalho } from '../types'
 
 const PAINEL = 'lista-fixa'
 const TITULO = 'Atividades'
@@ -35,6 +35,11 @@ const menuAberto = atom({ plugin: 'lista-fixa', key: 'menuAberto' } as const, fa
 const feitosAbertos = atom({ plugin: 'lista-fixa', key: 'feitosAbertos' } as const, false, {
   shape: 'feitos-1',
 })
+// Os trabalhos em segundo plano da sessão, do mais novo ao mais velho.
+const trabalhos = atom({ plugin: 'lista-fixa', key: 'trabalhos' } as const, [] as Trabalho[], {
+  shape: 'trabalhos-1',
+})
+const MAX_TRABALHOS = 8
 
 type Pedido = {
   items?: unknown
@@ -120,6 +125,68 @@ async function marcarEspera($: EngineInterface, campo: 'fundo' | 'pergunta') {
   await update($, lista, l => (l.passos.length ? { ...l, [campo]: true } : l)).catch(() => undefined)
 }
 
+// 🔑 O que o painel mostra de um trabalho em segundo plano: descrição, comando
+// e o fim da saída. O id e o arquivo de saída vêm do resultado da chamada; o
+// texto que o modelo lê diz "Output is being written to: <arquivo>".
+export const arquivoDeSaida = (texto: string | undefined, r: { backgroundOutputPath?: unknown } = {}) => {
+  if (typeof r.backgroundOutputPath === 'string' && r.backgroundOutputPath) return r.backgroundOutputPath
+  const m = /Output is being written to:?\s*(\S+?)\.?(?:\s|$)/.exec(texto ?? '')
+  return m ? m[1] : undefined
+}
+
+async function guardarTrabalho($: EngineInterface, t: Omit<Trabalho, 'passo'>) {
+  const l = await read($, lista).catch(() => VAZIA)
+  const passo = l.passos.find(x => x.status === 'in_progress')?.content
+  await update($, trabalhos, ts => [{ ...t, passo }, ...ts.filter(x => x.id !== t.id)].slice(0, MAX_TRABALHOS)).catch(
+    () => undefined,
+  )
+}
+
+async function encerrarTrabalho($: EngineInterface, id: string, estado: string) {
+  const agora = Date.now()
+  await update($, trabalhos, ts =>
+    ts.some(x => x.id === id && !x.fim) ? ts.map(x => (x.id === id && !x.fim ? { ...x, fim: agora, estado } : x)) : ts,
+  ).catch(() => undefined)
+}
+
+// Uma notificação de tarefa traz <task-id> e <status> de cada tarefa que acabou.
+export const tarefasEncerradas = (texto: string) => {
+  const fora: { id: string; estado: string }[] = []
+  const re = /<task-id>([^<]+)<\/task-id>[\s\S]*?<status>([^<]+)<\/status>/g
+  for (let m = re.exec(texto); m; m = re.exec(texto)) fora.push({ id: (m[1] ?? '').trim(), estado: (m[2] ?? '').trim() })
+  return fora
+}
+
+// Tira cores ANSI e, de cada linha, o que um \r de barra de progresso apagou.
+export const ultimasLinhas = (texto: string, n = 3, largura = 90) =>
+  texto
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
+    .split('\n')
+    .map(x => x.split('\r').filter(p => p.trim() !== '').pop() ?? '')
+    .map(x => x.replace(/\s+$/, ''))
+    .filter(x => x.trim() !== '')
+    .slice(-n)
+    .map(x => (x.length > largura ? `${x.slice(0, largura - 1)}…` : x))
+
+const curto = (s: string, largura = 80) => {
+  const uma = s.replace(/\s+/g, ' ').trim()
+  return uma.length > largura ? `${uma.slice(0, largura - 1)}…` : uma
+}
+
+type Saida = { linhas: string[]; mexida?: number }
+
+async function lerSaida($: EngineInterface, caminho: string | undefined): Promise<Saida> {
+  if (!caminho) return { linhas: [] }
+  try {
+    const { size, mtimeMs } = await $.fs.stat(caminho)
+    const offset = Math.max(0, size - 4096)
+    const texto = size ? await $.fs.read(caminho, { offset, length: size - offset }) : ''
+    return { linhas: ultimasLinhas(String(texto)), mexida: mtimeMs }
+  } catch {
+    return { linhas: [] }
+  }
+}
+
 async function trocar($: EngineInterface, m: Modelo) {
   await update($, modelo, () => m)
   await update($, menuAberto, () => false)
@@ -145,10 +212,14 @@ export const register: Register = on => {
     } catch {
       // Sem store: fica o modelo padrão.
     }
-    // Redesenha a cada 30 s para o "há N min" andar.
-    $.clock.every(30000, () => {
-      void read($, lista).then(l => {
-        if (l.passos.some(x => x.status === 'in_progress')) $.ui.invalidate('ui.render')
+    // Redesenha a cada 30 s para o "há N min" andar; com trabalho em segundo
+    // plano rodando, a cada 10 s, para a saída acompanhar.
+    let tique = 0
+    $.clock.every(10000, () => {
+      tique++
+      void Promise.all([read($, lista), read($, trabalhos)]).then(([l, ts]) => {
+        if (!l.passos.some(x => x.status === 'in_progress')) return
+        if (ts.some(x => !x.fim) || tique % 3 === 0) $.ui.invalidate('ui.render')
       })
     })
     // Só abre de cara quando a sessão já tem lista (retomada ou recarga).
@@ -217,16 +288,58 @@ export const register: Register = on => {
   // O wrap_up dá baixa na lista: tudo feito.
   on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {
     const ran = await next(e)
-    if (e.agentId === undefined && ran.deny === undefined) await marcarEspera($, 'fundo')
+    if (e.agentId === undefined && ran.deny === undefined) {
+      await marcarEspera($, 'fundo')
+      const r = (ran.result ?? {}) as { taskId?: unknown }
+      const id = typeof r.taskId === 'string' && r.taskId ? r.taskId : `monitor-${Date.now()}`
+      await guardarTrabalho($, {
+        id,
+        tipo: 'monitor',
+        descricao: String(e.description ?? ''),
+        comando: typeof e.command === 'string' ? e.command : e.ws?.url,
+        inicio: Date.now(),
+      })
+    }
     return ran
   }).catch(($, e, next) => (next.called ? { result: {} } : next(e)))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    const emFundo = (e as unknown as { run_in_background?: unknown }).run_in_background === true
-    if (emFundo && e.agentId === undefined && ran.deny === undefined) await marcarEspera($, 'fundo')
+    const r = (ran.result ?? {}) as { backgroundTaskId?: unknown; backgroundOutputPath?: unknown }
+    const id = typeof r.backgroundTaskId === 'string' && r.backgroundTaskId ? r.backgroundTaskId : undefined
+    // Também conta o comando que estourou o tempo e foi para o fundo sozinho.
+    const emFundo = (e as unknown as { run_in_background?: unknown }).run_in_background === true || id !== undefined
+    if (emFundo && e.agentId === undefined && ran.deny === undefined) {
+      await marcarEspera($, 'fundo')
+      await guardarTrabalho($, {
+        id: id ?? `bash-${Date.now()}`,
+        tipo: 'comando',
+        descricao: String(e.description ?? ''),
+        comando: String(e.command ?? ''),
+        saida: arquivoDeSaida(ran.text, r),
+        inicio: Date.now(),
+      })
+    }
     return ran
   }).catch(($, e, next) => (next.called ? { result: {} } : next(e)))
+
+  on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
+    const ran = await next(e)
+    const id = e.task_id ?? e.shell_id
+    if (ran.deny === undefined && typeof id === 'string') await encerrarTrabalho($, id, 'stopped')
+    return ran
+  }).catch(($, e, next) => (next.called ? { result: {} } : next(e)))
+
+  // A notificação de fim de tarefa chega como um prompt de origem própria.
+  on('prompt.submit', async ($, e, next) => {
+    try {
+      const texto = String((e as { text?: unknown }).text ?? '')
+      if (texto.includes('<task-id>')) for (const t of tarefasEncerradas(texto)) await encerrarTrabalho($, t.id, t.estado)
+    } catch {
+      // O painel nunca derruba um prompt.
+    }
+    return next(e)
+  })
 
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const ran = await next(e)
@@ -266,6 +379,13 @@ export const register: Register = on => {
     const feitos = l.passos.filter(x => x.status === 'completed').length
     const atual = l.passos.find(x => x.status === 'in_progress')
     const parada = !l.rodando && !l.encerrada && atual !== undefined
+    const ts = await read($, trabalhos).catch(() => [] as Trabalho[])
+    // Os do passo atual; sem nenhum, os que ainda rodam (o passo pode ter mudado).
+    const doPasso = atual ? ts.filter(x => x.passo === atual.content) : []
+    const escolhidos = (doPasso.length ? doPasso : atual ? ts.filter(x => !x.fim) : []).slice(0, 2)
+    const fundos: Fundo[] = await Promise.all(
+      escolhidos.map(async t => ({ ...t, ...(t.fim ? { linhas: [] } : await lerSaida($, t.saida)) })),
+    )
 
     if (total === 0) {
       return (
@@ -288,7 +408,12 @@ export const register: Register = on => {
             x.status === 'completed' ? (
               <Text color="success">✓ <Text dimColor>{x.content}</Text></Text>
             ) : x.status === 'in_progress' ? (
-              <Text color="claude" bold>◐ {x.content}</Text>
+              <Box flexDirection="column">
+                <Text color="claude" bold>◐ {x.content}</Text>
+                {fundos.map(t => (
+                  <Text dimColor>  {rotuloTrabalho(t, agora)}{t.linhas.length ? ` · ${t.linhas[t.linhas.length - 1]}` : ''}</Text>
+                ))}
+              </Box>
             ) : (
               <Text color="subtle">◌ {x.content}</Text>
             ),
@@ -298,7 +423,7 @@ export const register: Register = on => {
     }
 
     const espera = l.pergunta ? 'pergunta' : l.fundo ? 'fundo' : 'encerrado'
-    const d: Dados = { l, total, feitos, atual, parada, espera, agora, verFeitos }
+    const d: Dados = { l, total, feitos, atual, parada, espera, agora, verFeitos, fundos }
 
     if (e.props.placement === 'widget') return widget(ui, d)
 
@@ -378,6 +503,53 @@ type Dados = {
   espera: 'pergunta' | 'fundo' | 'encerrado'
   agora: number
   verFeitos: boolean
+  /** trabalhos em segundo plano do passo atual, com o fim da saída */
+  fundos: Fundo[]
+}
+
+type Fundo = Trabalho & Saida
+
+const ESTADO: Record<string, string> = {
+  completed: 'terminou',
+  failed: 'falhou',
+  killed: 'foi interrompido',
+  stopped: 'foi parado',
+}
+
+const rotuloTrabalho = (t: Trabalho, agora: number) => {
+  const nome = t.descricao || (t.tipo === 'monitor' ? 'Monitor' : 'Comando')
+  if (t.fim) return `${nome} · ${ESTADO[t.estado ?? ''] ?? t.estado ?? 'terminou'} ${ha(t.fim, agora)}`
+  return `${nome} · rodando ${ha(t.inicio, agora)}`
+}
+
+// 🔑 O detalhe do que roda em segundo plano: o comando e as últimas linhas da
+// saída, com quanto tempo faz que ela mexeu pela última vez.
+const detalheFundo = (ui: Elementos, t: Fundo, agora: number) => {
+  const { Box, Text } = ui
+  const cor = t.fim ? (t.estado === 'completed' ? 'success' : 'warning') : 'claude'
+  return (
+    <Box key={`fundo-${t.id}`} flexDirection="column" paddingTop={1}>
+      <Text size="caption" weight="semibold" color={cor}>
+        {t.fim ? (t.estado === 'completed' ? '✓ ' : '■ ') : '▶ '}
+        {rotuloTrabalho(t, agora)}
+      </Text>
+      {t.comando && (
+        <Text size="caption" mono dimColor>
+          $ {curto(t.comando)}
+        </Text>
+      )}
+      {t.linhas.map(x => (
+        <Text size="caption" mono color="subtle">
+          {x}
+        </Text>
+      ))}
+      {!t.fim && t.saida && (
+        <Text size="caption" dimColor>
+          {t.linhas.length ? `saída atualizada ${ha(t.mexida, agora)}` : 'sem saída ainda'}
+        </Text>
+      )}
+    </Box>
+  )
 }
 
 const VERDE = '#3FA66A'
@@ -504,6 +676,7 @@ const cartaoAgora = (ui: Elementos, d: Dados, x: Passo) => {
             {TEXTO_ESPERA[d.espera]}
           </Text>
         )}
+        {d.fundos.map(t => detalheFundo(ui, t, d.agora))}
       </Box>
     </Box>
   )
@@ -584,6 +757,12 @@ const foco = (ui: Elementos, d: Dados, $: Engine) => {
           <Text size="heading" weight="semibold">
             {d.atual ? d.atual.content : `${d.feitos} de ${d.total} feitos`}
           </Text>
+          {d.parada && (
+            <Text size="caption" dimColor>
+              {TEXTO_ESPERA[d.espera]}
+            </Text>
+          )}
+          {d.fundos.map(t => detalheFundo(ui, t, d.agora))}
         </Box>
       </Box>
       {pendentes.length > 0 && (
@@ -637,9 +816,17 @@ const compacto = (ui: Elementos, d: Dados) => {
             )
           if (x.status === 'in_progress')
             return (
-              <Box flexDirection="row" gap={1} backgroundColor={d.parada ? 'rgba(201,162,74,.16)' : 'rgba(217,119,87,.16)'} paddingX={1}>
-                <Text mono weight="bold" color={d.parada ? 'warning' : 'claude'}>{n}</Text>
-                <Text weight="semibold">{x.content}</Text>
+              <Box flexDirection="column" backgroundColor={d.parada ? 'rgba(201,162,74,.16)' : 'rgba(217,119,87,.16)'} paddingX={1}>
+                <Box flexDirection="row" gap={1}>
+                  <Text mono weight="bold" color={d.parada ? 'warning' : 'claude'}>{n}</Text>
+                  <Text weight="semibold">{x.content}</Text>
+                </Box>
+                {d.fundos.map(t => (
+                  <Text size="caption" dimColor>
+                    {rotuloTrabalho(t, d.agora)}
+                    {t.linhas.length ? ` · ${t.linhas[t.linhas.length - 1]}` : ''}
+                  </Text>
+                ))}
               </Box>
             )
           return (
@@ -689,6 +876,11 @@ const widget = (ui: Elementos, d: Dados) => {
       {d.parada && (
         <Text size="caption" color="warning">
           {rotuloAgora(d)}
+        </Text>
+      )}
+      {!d.l.encerrada && d.fundos[0] && (
+        <Text size="caption" dimColor>
+          {rotuloTrabalho(d.fundos[0], d.agora)}
         </Text>
       )}
     </Box>

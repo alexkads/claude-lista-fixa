@@ -198,3 +198,80 @@ test('estado da 0.1.x é recusado sem erro', async ($, on) => {
   expect((await ui.find({ type: 'Text' }))?.text).toBe('A lista aparece aqui quando o Claude começar uma tarefa.')
   await ui.unmount()
 })
+
+const SAIDA = '/tmp/tarefas/b7.output'
+const LOG = 'Compiling ravenrs-core v27.1.0\n\x1b[32m   Compiling\x1b[0m ravenrs-app v27.1.0\n   Building [=>     ] 10/1204\r   Building [====>  ] 812/1204\n'
+
+// Motor que responde ao Bash em segundo plano como o de verdade e serve o arquivo de saída.
+const motorComFundo = (on: Parameters<TestBody>[1]) => {
+  // Antes do motor: o primeiro a responder é o que vale.
+  on('tool.call', { tool: 'Bash' }, () =>
+    ({
+      result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b7' },
+      text: `Command running in background with ID: b7. Output is being written to: ${SAIDA}`,
+    }) as never,
+  )
+  motor(on)
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('fs.stat', (_, e) =>
+    e.path === SAIDA ? ({ value: { kind: 'file', size: LOG.length, mtimeMs: Date.now(), isLink: false } } as never) : ({ throw: new Error('ENOENT') } as never),
+  )
+  on('fs.read', () => ({ value: LOG }) as never)
+}
+
+const bashFundo = {
+  tool: 'Bash',
+  command: 'cargo xtask pr --pacotes ravenrs-app ravenrs-core ravenrs-widgets',
+  description: '7ª rodada do cargo xtask pr',
+  run_in_background: true,
+} as never
+
+test('segundo plano mostra descrição, comando e o fim da saída', async ($, on) => {
+  motorComFundo(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call(lista3)
+  await $.tool.call(bashFundo)
+  await $.turn.complete(fimDoTurno)
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^▶ 7ª rodada do cargo xtask pr · rodando/ }))?.text).toMatch(/rodando agora há pouco$/)
+  expect((await ui.find({ type: 'Text', text: /^\$ cargo xtask pr/ }))?.text).toMatch(/^\$ cargo xtask pr --pacotes/)
+  // cores ANSI saem e o \r da barra deixa só o último pedaço
+  expect((await ui.find({ type: 'Text', text: /Compiling ravenrs-app/ }))?.text).toBe('   Compiling ravenrs-app v27.1.0')
+  expect((await ui.find({ type: 'Text', text: /^ +Building/ }))?.text).toBe('   Building [====>  ] 812/1204')
+  expect((await ui.find({ type: 'Text', text: /^saída atualizada/ }))?.text).toBe('saída atualizada agora há pouco')
+  await ui.unmount()
+
+  const term = await $.ui.mount({ ...PAINEL, surface: 'terminal' })
+  expect((await term.find({ type: 'Text', text: /7ª rodada/ }))?.text).toMatch(/· +Building \[====>  \] 812\/1204$/)
+  await term.unmount()
+})
+
+test('a notificação de fim marca o trabalho como terminado', async ($, on) => {
+  motorComFundo(on)
+  on('prompt.submit', (_, e) => ({ text: (e as { text: string }).text }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call(lista3)
+  await $.tool.call(bashFundo)
+  await $.prompt.submit({
+    text: '<task-notification><task-id>b7</task-id><status>failed</status><summary>saiu com 101</summary></task-notification>',
+  } as never)
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^■ 7ª rodada/ }))?.text).toMatch(/· falhou agora há pouco$/)
+  expect(await ui.find({ type: 'Text', text: /^saída atualizada/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('Monitor mostra a descrição e o comando vigiado', async ($, on) => {
+  on('tool.call', { tool: 'Monitor' }, () => ({ result: { taskId: 'm1', timeoutMs: 0 } }) as never)
+  motor(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call(lista3)
+  await $.tool.call({ tool: 'Monitor', description: 'espera o PR ficar verde', command: 'gh pr checks 9 --watch', timeout_ms: 1000 } as never)
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^▶ espera o PR/ }))?.text).toMatch(/rodando/)
+  expect((await ui.find({ type: 'Text', text: /^\$ gh pr checks/ }))?.text).toBe('$ gh pr checks 9 --watch')
+  await ui.unmount()
+})
