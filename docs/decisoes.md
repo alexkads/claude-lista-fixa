@@ -162,6 +162,23 @@ O cockpit também roda no painel Browser do Claude Desktop, como **WASM estátic
 
 ---
 
+## D8. O botão Cockpit abre o app nativo (0.9.0)
+
+**Problema.** O link **Cockpit ↗** abria o cockpit web no painel Browser. O Alex achou melhor uma interface desktop: a janela nativa do RavenRS, desenhada pela GPU, sempre por cima e encostada à direita do Claude. Um `Link` não abre app (no desktop, só `https:` e `http://localhost` viram link), e o painel não desenha WASM.
+
+**Decisão.** O botão **Cockpit ↗** (tecla `c`) roda `open -a "Lista Fixa Cockpit" --args --sessao <id>` (`comandoAbrirCockpit` em `hooks/cockpit.ts`, `abrirCockpit` em `hooks/register.tsx`).
+
+- **É o segundo processo do mod**, e o invariante 11 foi ampliado para ele. Ele **só roda no clique**, com tempo limite de 10 s, e o mod nunca abre o app sozinho.
+- **O `open` do macOS** abre o app ou o traz para a frente se já estiver aberto. O `--sessao` só vale quando o app abre.
+- **O app** é instalado pelo `install.cmd` de `examples/lista-fixa-cockpit`, o mesmo instalador dos outros apps do RavenRS.
+- **Sem o app** (ou fora do macOS), o `open` falha, e um aviso aponta o instalador e o cockpit no navegador. Esse link passou para o menu `⋯`.
+
+**O que quebra se alguém desfizer:**
+- **Abrir o app sem clique** (no `session.start`, num tique): o mod passa a lançar janelas por conta própria, fora do D8.
+- **Tirar o aviso de falha:** sem o app, o botão parece não fazer nada.
+
+---
+
 ## Lições de ferramenta
 
 - **Os tipos de MCP são gerados na máquina** (`.claude-plugin/types/claude-code-mcp/`, ignorado pelo git) pela última sessão que carregou o mod. Uma sessão de CLI aberta com `--plugin-dir` os regera **sem** as ferramentas `mcp__ccd_turn__*` do app. Aí o `tsc -p .` acusa erros falsos, e o `claude plugin validate` estoura 2048 MiB. Faça a checagem de tipos com os tipos que o motor grava para o guia de mods (veja o CLAUDE.md) e compare com o `main`.

@@ -625,19 +625,45 @@ test('a versão do plugin.json aparece no cabeçalho do painel e no /lista', asy
   expect(r.text).toMatch(/lista-fixa v9\.9\.9/)
 })
 
-test('o cabeçalho do painel tem o link que abre o cockpit web desta sessão, em todo modelo', async ($, on) => {
+test('o botão Cockpit abre o app nativo desta sessão; sem o app, avisa e aponta o navegador', async ($, on) => {
+  const pedidos: string[][] = []
+  const avisos: string[] = []
+  let codigo = 0
+  motor(on)
+  on('session.id', () => ({ value: 'sessão 1' }) as never)
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    pedidos.push(argv)
+    return { value: { exitCode: argv[0] === 'open' ? codigo : 0, stdout: '', stderr: '' } } as never
+  })
+  on('ui.toast', (_, e) => {
+    avisos.push((e as { text: string }).text)
+    return { value: undefined } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  await ui.press({ key: 'cockpit' } as never)
+  expect(pedidos.filter(p => p[0] === 'open')).toEqual([['open', '-a', 'Lista Fixa Cockpit', '--args', '--sessao', 'sessão 1']])
+  expect(avisos).toEqual([])
+  codigo = 1
+  await ui.press({ key: 'cockpit' } as never)
+  expect(avisos.length).toBe(1)
+  expect(avisos[0]).toMatch(/Lista Fixa Cockpit não abriu.*install\.cmd.*Cockpit no navegador/)
+  await ui.unmount()
+})
+
+test('o menu ⋯ guarda o link do cockpit no navegador, com a sessão', async ($, on) => {
   motor(on)
   on('session.id', () => ({ value: 'sessão 1' }) as never)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
-  for (const atalho of ['1', '2', '3']) {
-    const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
-    await ui.press({ key: `atalho-${['linha', 'foco', 'compacto'][Number(atalho) - 1]}` } as never).catch(() => undefined)
-    const link = (await ui.find({ type: 'Link' })) as { props?: { href?: string; label?: string } } | undefined
-    expect(link?.props?.href).toBe(`${ENDERECO_COCKPIT}/?sessao=sess%C3%A3o%201`)
-    expect(link?.props?.label).toBe('Cockpit ↗')
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  await ui.press({ key: 'menu' } as never)
+  const link = (await ui.find({ type: 'Link' })) as { props?: { href?: string; label?: string } } | undefined
+  expect(link?.props?.href).toBe(`${ENDERECO_COCKPIT}/?sessao=sess%C3%A3o%201`)
+  expect(link?.props?.label).toBe('Cockpit no navegador ↗')
+  await ui.unmount()
 })
 
 // Regressão: com a lista concluída, um desenho único tomava o lugar dos três

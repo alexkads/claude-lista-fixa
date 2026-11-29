@@ -16,7 +16,7 @@ import {
   textoRitmo,
 } from './saude.js'
 import type { Aviso, Ritmo } from './saude.js'
-import { ARQUIVO_ATUAL, enderecoDaSessao, fotoDoCockpit, pastaDoCockpit, textoAtual, textoSeMudou } from './cockpit.js'
+import { APP_COCKPIT, ARQUIVO_ATUAL, comandoAbrirCockpit, enderecoDaSessao, fotoDoCockpit, pastaDoCockpit, textoAtual, textoSeMudou } from './cockpit.js'
 
 const PAINEL = 'lista-fixa'
 const TITULO = 'Atividades'
@@ -69,6 +69,22 @@ async function gravarCockpit($: EngineInterface, encerrada = false) {
     if (atualCockpit) await $.fs.write(atualCockpit, textoAtual(foto.sessao))
   } catch {
     // Sem HOME, sem disco ou sem permissão: o cockpit fica sem dados, o painel segue.
+  }
+}
+
+// 🔑 O botão Cockpit abre o app nativo (D8). É o único processo além do df, e só roda no
+// clique: o mod nunca abre o app sozinho. Sem o app, um aviso aponta o instalador e o navegador.
+export async function abrirCockpit($: EngineInterface, sessao: string | undefined) {
+  const falhou = () =>
+    $.ui.toast(
+      `O app ${APP_COCKPIT} não abriu. Instale com o install.cmd de examples/lista-fixa-cockpit no RavenRS, ou use "Cockpit no navegador" no menu ⋯.`,
+      { timeoutMs: 10000 },
+    )
+  try {
+    const r = await $.process.run(comandoAbrirCockpit(sessao), { timeoutMs: 10000 })
+    if (r.exitCode !== 0) falhou()
+  } catch {
+    falhou()
   }
 }
 
@@ -778,9 +794,7 @@ export const register: Register = on => {
             {rotulo ? ` · ${rotulo}` : ''}
           </Text>
           <Box flexDirection="row" alignItems="center" gap={1}>
-            <Text size="caption">
-              <Link href={enderecoDaSessao(idSessao)} label="Cockpit ↗" />
-            </Text>
+            <Button key="cockpit" hotkey="c" plain label="Cockpit ↗" onPress={() => abrirCockpit($, idSessao)} />
             <Button key="menu" hotkey="m" plain dimColor label="⋯" onPress={() => update($, menuAberto, x => !x)} />
           </Box>
         </Box>
@@ -825,6 +839,9 @@ export const register: Register = on => {
                 await update($, menuAberto, () => false)
               }}
             />
+            <Text size="caption">
+              <Link href={enderecoDaSessao(idSessao)} label="Cockpit no navegador ↗" />
+            </Text>
             <Button key="fechar" plain dimColor label="Fechar" onPress={() => update($, menuAberto, () => false)} />
             {rotulo && (
               <Text size="caption" dimColor>
