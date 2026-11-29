@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { destinoDaSaida } from './register.js'
+
 const PAINEL = {
   plugin: 'lista-fixa',
   component: 'Pane',
@@ -274,4 +276,86 @@ test('Monitor mostra a descrição e o comando vigiado', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /^▶ espera o PR/ }))?.text).toMatch(/rodando/)
   expect((await ui.find({ type: 'Text', text: /^\$ gh pr checks/ }))?.text).toBe('$ gh pr checks 9 --watch')
   await ui.unmount()
+})
+
+test('destino da saída: log redirecionado, | tail e /dev/null', async () => {
+  // o caso da 2ª rodada do RavenRS: tudo vai para um log, e o tail só lê no fim
+  expect(
+    destinoDaSaida('CARGO_TARGET_DIR=/w/target cargo xtask pr > /tmp/s/xtask-pr.log 2>&1; echo "exit $?"; tail -45 /tmp/s/xtask-pr.log'),
+  ).toEqual({ log: '/tmp/s/xtask-pr.log' })
+  // o caso da #1074: o | tail segura a saída do cargo até ele acabar
+  expect(
+    destinoDaSaida('cd /w/slot-a && rustfmt a.rs && git diff --stat | tail -1 && CARGO_TARGET_DIR=$PWD/target cargo xtask pr 2>&1 | tail -40'),
+  ).toEqual({ retida: 'tail' })
+  // caminho relativo depois de um cd absoluto, e $PWD
+  expect(destinoDaSaida('cd /w && make >> build.log 2>&1')).toEqual({ log: '/w/build.log' })
+  expect(destinoDaSaida('cd /w && cargo build &> $PWD/b.log')).toEqual({ log: '/w/b.log' })
+  // relativo sem cd: não dá para saber onde está
+  expect(destinoDaSaida('cargo build > b.log')).toEqual({})
+  // só stderr não muda o stdout; tail -f repassa na hora
+  expect(destinoDaSaida('cargo build 2> /tmp/err.log')).toEqual({})
+  expect(destinoDaSaida('cargo build 2>&1 | tail -f -n 5')).toEqual({})
+  expect(destinoDaSaida('cargo test 2>&1 | sort')).toEqual({ retida: 'sort' })
+  expect(destinoDaSaida('cargo build > /dev/null 2>&1')).toEqual({ retida: '/dev/null' })
+  expect(destinoDaSaida('cargo build 2>&1 | tee /tmp/b.log')).toEqual({})
+})
+
+// Motor do Bash em segundo plano com um comando e arquivos à escolha.
+const motorComArquivos = (on: Parameters<TestBody>[1], arquivos: Record<string, string>) => {
+  on('tool.call', { tool: 'Bash' }, () =>
+    ({
+      result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b8' },
+      text: `Command running in background with ID: b8. Output is being written to: ${SAIDA}`,
+    }) as never,
+  )
+  motor(on)
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('fs.stat', (_, e) =>
+    e.path in arquivos
+      ? ({ value: { kind: 'file', size: arquivos[e.path]!.length, mtimeMs: Date.now(), isLink: false } } as never)
+      : ({ throw: new Error('ENOENT') } as never),
+  )
+  on('fs.read', (_, e) => ({ value: arquivos[e.path] ?? '' }) as never)
+}
+
+test('saída num log redirecionado: o cartão lê o log, não o arquivo da tarefa', async ($, on) => {
+  motorComArquivos(on, { [SAIDA]: '', '/tmp/s/xtask-pr.log': LOG })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call(lista3)
+  await $.tool.call({
+    tool: 'Bash',
+    command: 'cargo xtask pr > /tmp/s/xtask-pr.log 2>&1; echo "exit $?"',
+    description: '2ª rodada do cargo xtask pr',
+    run_in_background: true,
+  } as never)
+  await $.turn.complete(fimDoTurno)
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^ +Building/ }))?.text).toBe('   Building [====>  ] 812/1204')
+  expect((await ui.find({ type: 'Text', text: /^log / }))?.text).toBe('log xtask-pr.log atualizado agora há pouco')
+  await ui.unmount()
+})
+
+test('saída retida por | tail: o cartão avisa em vez de parecer travado', async ($, on) => {
+  motorComArquivos(on, { [SAIDA]: ' 12 files changed, 332 insertions(+), 67 deletions(-)\n' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call(lista3)
+  await $.tool.call({
+    tool: 'Bash',
+    command: 'cd /w && git diff --stat | tail -1 && cargo xtask pr 2>&1 | tail -40',
+    description: 'Roda o cargo xtask pr',
+    run_in_background: true,
+  } as never)
+  await $.turn.complete(fimDoTurno)
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^saída retida/ }))?.text).toBe('saída retida pelo | tail até o comando acabar')
+  // a linha do git diff não se passa por saída do cargo
+  expect(await ui.find({ type: 'Text', text: /files changed/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^saída atualizada/ })).toBeUndefined()
+  await ui.unmount()
+
+  const term = await $.ui.mount({ ...PAINEL, surface: 'terminal' })
+  expect((await term.find({ type: 'Text', text: /Roda o cargo xtask pr/ }))?.text).not.toMatch(/files changed/)
+  await term.unmount()
 })

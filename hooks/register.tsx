@@ -173,17 +173,76 @@ const curto = (s: string, largura = 80) => {
   return uma.length > largura ? `${uma.slice(0, largura - 1)}…` : uma
 }
 
-type Saida = { linhas: string[]; mexida?: number }
+// 🔑 Para onde vai a saída do comando. O arquivo da tarefa só recebe o que
+// chega ao stdout do shell: um `> log` manda tudo para outro arquivo, e um
+// `| tail` (ou sort, wc) segura tudo até o comando acabar. Sem saber disso, o
+// cartão parece travado durante a rodada inteira.
+export type Destino = {
+  /** o arquivo para onde o stdout foi redirecionado, quando dá para achá-lo */
+  log?: string
+  /** quem segura a saída até o fim: `tail`, `sort`, `wc` ou `/dev/null` */
+  retida?: string
+}
 
-async function lerSaida($: EngineInterface, caminho: string | undefined): Promise<Saida> {
-  if (!caminho) return { linhas: [] }
+export const destinoDaSaida = (comando: string | undefined): Destino => {
+  if (!comando) return {}
+  const cd = /^\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))\s*(?:&&|;)/.exec(comando)
+  const base = cd ? (cd[1] ?? cd[2] ?? cd[3]) : undefined
+  const absoluto = (alvo: string) => {
+    const semPwd = base ? alvo.replace(/^\$\{?PWD\}?(?=\/)/, base) : alvo
+    if (semPwd.startsWith('/')) return semPwd
+    return base?.startsWith('/') ? `${base.replace(/\/$/, '')}/${semPwd.replace(/^\.\//, '')}` : undefined
+  }
+  const destino: Destino = {}
+  // stdout para arquivo: `> x`, `>> x`, `1> x`, `&> x`; não `2> x`, `>&2` nem `2>&1`.
+  const re = /(?:^|[^0-9>&|<])(?:1|&)?>>?\s*(?!&)(?:"([^"]+)"|'([^']+)'|([^\s;&|<>()]+))/g
+  for (let m = re.exec(comando); m; m = re.exec(comando)) {
+    const alvo = m[1] ?? m[2] ?? m[3] ?? ''
+    if (alvo === '/dev/null') {
+      destino.retida ??= '/dev/null'
+      continue
+    }
+    const log = absoluto(alvo)
+    if (log) {
+      destino.log = log
+      break
+    }
+  }
+  const pipe = /\|\s*(tail|sort|wc)\b([^|;&]*)/g
+  for (let m = pipe.exec(comando); m; m = pipe.exec(comando)) {
+    // `tail -f` repassa na hora; os outros só escrevem no fim.
+    if (m[1] === 'tail' && /(?:^|\s)-[a-zA-Z]*[fF]/.test(m[2] ?? '')) continue
+    destino.retida = m[1]
+  }
+  return destino
+}
+
+type Saida = { linhas: string[]; mexida?: number; log?: string; retida?: string }
+
+async function lerArquivo($: EngineInterface, caminho: string) {
+  const { size, mtimeMs } = await $.fs.stat(caminho)
+  const offset = Math.max(0, size - 4096)
+  const texto = size ? await $.fs.read(caminho, { offset, length: size - offset }) : ''
+  return { linhas: ultimasLinhas(String(texto)), mexida: mtimeMs }
+}
+
+// Lê o log redirecionado quando ele existe; senão, o arquivo da tarefa.
+async function lerSaida($: EngineInterface, t: Trabalho): Promise<Saida> {
+  const { log, retida } = t.tipo === 'comando' ? destinoDaSaida(t.comando) : {}
+  if (log) {
+    try {
+      return { ...(await lerArquivo($, log)), log }
+    } catch {
+      // O log ainda não existe ou não é legível: fica o arquivo da tarefa.
+    }
+  }
+  // Com a saída retida, o que está no arquivo é de comandos anteriores da
+  // cadeia (um `git diff --stat`, um `echo`), não do que está rodando.
+  if (!t.saida || retida) return { linhas: [], retida }
   try {
-    const { size, mtimeMs } = await $.fs.stat(caminho)
-    const offset = Math.max(0, size - 4096)
-    const texto = size ? await $.fs.read(caminho, { offset, length: size - offset }) : ''
-    return { linhas: ultimasLinhas(String(texto)), mexida: mtimeMs }
+    return { ...(await lerArquivo($, t.saida)), retida }
   } catch {
-    return { linhas: [] }
+    return { linhas: [], retida }
   }
 }
 
@@ -384,7 +443,7 @@ export const register: Register = on => {
     const doPasso = atual ? ts.filter(x => x.passo === atual.content) : []
     const escolhidos = (doPasso.length ? doPasso : atual ? ts.filter(x => !x.fim) : []).slice(0, 2)
     const fundos: Fundo[] = await Promise.all(
-      escolhidos.map(async t => ({ ...t, ...(t.fim ? { linhas: [] } : await lerSaida($, t.saida)) })),
+      escolhidos.map(async t => ({ ...t, ...(t.fim ? { linhas: [] } : await lerSaida($, t)) })),
     )
 
     if (total === 0) {
@@ -522,6 +581,16 @@ const rotuloTrabalho = (t: Trabalho, agora: number) => {
   return `${nome} · rodando ${ha(t.inicio, agora)}`
 }
 
+const nomeDoArquivo = (caminho: string) => caminho.split('/').pop() || caminho
+
+// A linha embaixo da saída diz de onde ela vem e se dá para confiar no "há N min".
+export const rodapeSaida = (t: Saida, agora: number) => {
+  if (t.log) return `log ${nomeDoArquivo(t.log)} atualizado ${ha(t.mexida, agora)}`
+  if (t.retida === '/dev/null') return 'saída descartada em /dev/null'
+  if (t.retida) return `saída retida pelo | ${t.retida} até o comando acabar`
+  return t.linhas.length ? `saída atualizada ${ha(t.mexida, agora)}` : 'sem saída ainda'
+}
+
 // 🔑 O detalhe do que roda em segundo plano: o comando e as últimas linhas da
 // saída, com quanto tempo faz que ela mexeu pela última vez.
 const detalheFundo = (ui: Elementos, t: Fundo, agora: number) => {
@@ -543,9 +612,9 @@ const detalheFundo = (ui: Elementos, t: Fundo, agora: number) => {
           {x}
         </Text>
       ))}
-      {!t.fim && t.saida && (
+      {!t.fim && (t.saida || t.log) && (
         <Text size="caption" dimColor>
-          {t.linhas.length ? `saída atualizada ${ha(t.mexida, agora)}` : 'sem saída ainda'}
+          {rodapeSaida(t, agora)}
         </Text>
       )}
     </Box>
