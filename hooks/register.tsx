@@ -7,6 +7,48 @@ const PAINEL = 'lista-fixa'
 const TITULO = 'Atividades'
 const PLANO = 'mcp__ccd_turn__update_plan'
 const FECHO = 'mcp__ccd_turn__wrap_up'
+// A ferramenta do mod que toma o lugar do update_plan no app desktop.
+const LISTA = 'mcp__lista-fixa__lista'
+
+// Onde a lista aparece: no painel, com o update_plan fora do alcance do
+// Claude (padrão), ou de volta no chat, como o app faz sozinho.
+export type Lugar = 'painel' | 'chat'
+let lugar: Lugar = 'painel'
+
+const ESQUEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      description: 'The whole plan, in order (1-12 steps); replaces the previous list.',
+      items: {
+        type: 'object',
+        properties: {
+          content: { type: 'string' },
+          status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+        },
+        required: ['content', 'status'],
+      },
+    },
+    scope: { type: 'string', enum: ['first_task', 'continuation', 'new_task'] },
+    advance: { type: 'boolean' },
+    done: { type: 'array', items: { type: 'number' } },
+    start: { type: 'number' },
+  },
+}
+
+const DESCRICAO =
+  'Keep the task list shown in the fixed panel beside the chat. It takes the place of mcp__ccd_turn__update_plan and works the same way: ' +
+  'first call {"items": [...]} with the whole plan (short imperative steps, the current one "in_progress", the rest "pending") and a "scope"; ' +
+  'then {"advance": true} alongside the call that starts the next step; out of order, {"done": [2], "start": 4} (1-based); ' +
+  'a changed plan, {"items": [...]} again. Never spend a message on this tool alone.'
+
+const INSTRUCAO =
+  '# Task list in this session\n' +
+  'The tool mcp__ccd_turn__update_plan is not available here: the lista-fixa mod replaced it with mcp__lista-fixa__lista, ' +
+  'which takes the same fields (items, scope, advance, done, start) and follows the same rules. ' +
+  'Wherever these instructions say to call update_plan, call mcp__lista-fixa__lista in exactly the same way and at the same moments, ' +
+  'including advancing alongside wrap_up after the last step. The list is drawn in a fixed panel beside the chat, not under your message.'
 const MODELOS: readonly Modelo[] = ['linha', 'foco', 'compacto']
 const NOME: Record<Modelo, string> = {
   linha: 'Linha do tempo',
@@ -256,14 +298,64 @@ async function trocar($: EngineInterface, m: Modelo) {
   }
 }
 
+// Aplica um update_plan (ou a ferramenta do mod) na lista do painel.
+async function registrarPlano($: EngineInterface, pedido: Pedido): Promise<Lista> {
+  try {
+    const agora = Date.now()
+    const l = await update($, lista, l => ({
+      passos: aplicar(l.encerrada && Array.isArray(pedido.items) ? [] : l.passos, pedido, agora),
+      atualizada: agora,
+      comecou: Array.isArray(pedido.items) && (l.encerrada || !l.comecou) ? agora : l.comecou || agora,
+      encerrada: false,
+      rodando: true,
+      paradaEm: undefined,
+      // Os sinais de espera valem pelo turno inteiro: um update_plan depois
+      // do Monitor não pode apagá-los.
+      fundo: l.fundo,
+      pergunta: l.pergunta,
+    }))
+    void $.ui.open(ABRIR)
+    return l
+  } catch {
+    // O painel nunca derruba o update_plan.
+    return read($, lista).catch(() => VAZIA)
+  }
+}
+
+// Quem fica na lista de ferramentas: no app, com a lista no painel, sai o
+// update_plan; sem update_plan (terminal, VS Code) ou com a lista de volta ao
+// chat, sai a ferramenta do mod e nada muda.
+export const ferramentasNoLugar = <T extends { name: string }>(ferramentas: readonly T[], onde: Lugar): T[] => {
+  const temPlano = ferramentas.some(t => t.name === PLANO)
+  const fora = !temPlano || onde !== 'painel' ? LISTA : PLANO
+  return ferramentas.filter(t => t.name !== fora)
+}
+
+// O que o Claude lê de volta, no mesmo tom do update_plan do app.
+export const respostaDaLista = (pedido: Pedido, l: Lista) => {
+  const total = l.passos.length
+  if (Array.isArray(pedido.items)) return `Plan shown (${total} steps) in the fixed panel beside the chat.`
+  const i = l.passos.findIndex(x => x.status === 'in_progress')
+  if (i >= 0) return `Plan updated: step ${i + 1} of ${total} is in progress.`
+  return total && l.passos.every(x => x.status === 'completed') ? 'Plan updated: all steps completed.' : 'Plan updated.'
+}
+
 export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'lista',
-      description: 'Abre o painel de atividades; com linha, foco ou compacto troca o modelo',
-      argumentHint: '[linha|foco|compacto]',
+      description: 'Abre o painel de atividades; linha, foco ou compacto troca o modelo; chat ou painel diz onde a lista fica',
+      argumentHint: '[linha|foco|compacto|chat|painel]',
     })
+    try {
+      const salvo = await $.store.get('lugar')
+      if (salvo === 'chat' || salvo === 'painel') lugar = salvo
+    } catch {
+      // Sem store: a lista fica no painel.
+    }
+    // Registrada sempre; o hook de tool.list a tira onde o update_plan não existe.
+    await $.tool.register({ name: 'lista', description: DESCRICAO, inputSchema: ESQUEMA, isDeferred: false }).catch(() => undefined)
     const r = await next(e)
     try {
       const salvo = await $.store.get('modelo')
@@ -290,6 +382,18 @@ export const register: Register = on => {
 
   on('command.run', { command: 'lista' }, async ($, e) => {
     const pedido = (e.args ?? '').trim().toLowerCase()
+    if (pedido === 'chat' || pedido === 'painel') {
+      lugar = pedido
+      await $.store.set('lugar', pedido).catch(() => undefined)
+      // A lista de ferramentas só é pedida de novo quando invalidada.
+      $.ui.invalidate('tool.list')
+      return {
+        text:
+          pedido === 'chat'
+            ? 'A lista volta ao chat: o Claude usa o update_plan do app a partir do próximo turno.'
+            : 'A lista fica só no painel: o Claude usa a ferramenta do mod a partir do próximo turno.',
+      }
+    }
     if (ehModelo(pedido)) await trocar($, pedido)
     await $.ui.open(ABRIR)
     return {
@@ -321,28 +425,33 @@ export const register: Register = on => {
   on('tool.call', { tool: PLANO }, async ($, e, next) => {
     const ran = await next(e)
     if (e.agentId === undefined && ran.deny === undefined && (ran as { isError?: boolean }).isError !== true) {
-      try {
-        const agora = Date.now()
-        const pedido = e as unknown as Pedido
-        await update($, lista, l => ({
-          passos: aplicar(l.encerrada && Array.isArray(pedido.items) ? [] : l.passos, pedido, agora),
-          atualizada: agora,
-          comecou: Array.isArray(pedido.items) && (l.encerrada || !l.comecou) ? agora : l.comecou || agora,
-          encerrada: false,
-          rodando: true,
-          paradaEm: undefined,
-          // Os sinais de espera valem pelo turno inteiro: um update_plan depois
-          // do Monitor não pode apagá-los.
-          fundo: l.fundo,
-          pergunta: l.pergunta,
-        }))
-        void $.ui.open(ABRIR)
-      } catch {
-        // O painel nunca derruba o update_plan.
-      }
+      await registrarPlano($, e as unknown as Pedido)
     }
     return ran
   }).catch(($, e, next) => (next.called ? { result: {} } : next(e)))
+
+  // 🔑 A ferramenta do mod no lugar do update_plan. O app desenha o cartão da
+  // lista a partir da própria chamada do update_plan (barrar a resposta não
+  // adianta); só some do chat se o Claude não chamar o update_plan.
+  on('tool.call', { tool: LISTA }, async ($, e) => {
+    if (e.agentId !== undefined) return { deny: 'A lista de atividades é da sessão principal.' }
+    const l = await registrarPlano($, e as unknown as Pedido)
+    return { result: respostaDaLista(e as unknown as Pedido, l) }
+    // Um erro do painel nunca vira erro da ferramenta para o Claude.
+  }).catch(() => ({ result: 'Plan updated.' }))
+
+  on('tool.list', async ($, e, next) => {
+    const r = await next(e)
+    if (r.deny !== undefined) return r
+    return { value: ferramentasNoLugar(r.value, lugar) }
+    // Se algo falhar aqui, a sessão fica com as ferramentas de sempre.
+  }).catch(($, e, next) => next(e))
+
+  on('prompt.compose', async ($, e, next) => {
+    const r = await next(e)
+    if (!e.tools.includes(LISTA) || e.tools.includes(PLANO)) return r
+    return { sections: [...r.sections, { id: 'lista-fixa:lista', text: INSTRUCAO, scope: 'session' as const }] }
+  })
 
   // O wrap_up dá baixa na lista: tudo feito.
   on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {
