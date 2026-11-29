@@ -23,6 +23,20 @@ export const ARQUIVO_ATUAL = 'atual.json'
 /** O conteúdo do `atual.json`: só a versão e o id da sessão. */
 export const textoAtual = (sessao: string) => JSON.stringify({ versao: VERSAO_COCKPIT, sessao })
 
+/** O app nativo do cockpit (RavenRS), instalado pelo `install.cmd` de `examples/lista-fixa-cockpit`. */
+export const APP_COCKPIT = 'Lista Fixa Cockpit'
+
+/**
+ * O único comando que o botão Cockpit roda, e só quando clicado (D8): o `open` do macOS abre o
+ * app, ou o traz para a frente se já estiver aberto, na sessão dada.
+ */
+export const comandoAbrirCockpit = (sessao: string | undefined) => [
+  'open',
+  '-a',
+  APP_COCKPIT,
+  ...(sessao ? ['--args', '--sessao', sessao] : []),
+]
+
 /** O link do painel, que abre o cockpit desta sessão e não o da última que mudou. */
 export const enderecoDaSessao = (sessao: string | undefined) =>
   sessao ? `${ENDERECO_COCKPIT}/?sessao=${encodeURIComponent(sessao)}` : ENDERECO_COCKPIT
