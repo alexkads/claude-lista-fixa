@@ -670,9 +670,10 @@ test('cockpit: o retrato da sessão traduz passos, saúde e espera', () => {
       fundo: true,
     },
     saude: { limites: [], contexto: { percent: 72, tokens: 144000, window: 200000 }, custo: 3.5, disco: { livreGB: 58, medidoEm: 2 } },
-    trabalhos: [],
+    trabalhos: [{ id: 't1', tipo: 'comando', descricao: 'Gate', comando: 'cargo xtask pr', inicio: 6, fim: 8, estado: 'failed', passo: 'Construir' }],
     agora: 10,
   })
+  expect(foto.trabalhos[0]).toEqual({ descricao: 'Gate', comando: 'cargo xtask pr', passo: 'Construir', inicio: 6, fim: 8, estado: 'failed' })
   expect(foto.pasta).toBe('RavenRS')
   expect(foto.lista.passos.map(p => p.situacao)).toEqual(['feito', 'agora', 'pendente'])
   expect(foto.lista.espera).toBe('fundo')

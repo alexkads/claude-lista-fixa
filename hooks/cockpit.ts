@@ -39,7 +39,8 @@ export type FotoCockpit = {
     discoGB: number | null
     limites: { tipo: string; usado: number; renova?: string }[]
   }
-  trabalhos: { descricao: string; comando?: string; inicio: number; fim?: number; estado?: string }[]
+  /** comandos em segundo plano e monitores; `passo` é o passo em andamento quando começaram */
+  trabalhos: { descricao: string; comando?: string; passo?: string; inicio: number; fim?: number; estado?: string }[]
 }
 
 const SITUACAO = { completed: 'feito', in_progress: 'agora', pending: 'pendente' } as const
@@ -86,9 +87,10 @@ export const fotoDoCockpit = (args: {
       discoGB: s.disco?.livreGB ?? null,
       limites: s.limites.map(x => ({ tipo: x.kind, usado: x.percentUsed, ...(x.resetsAt ? { renova: x.resetsAt } : {}) })),
     },
-    trabalhos: args.trabalhos.slice(-4).map(t => ({
+    trabalhos: args.trabalhos.slice(0, 8).map(t => ({
       descricao: t.descricao,
       ...(t.comando ? { comando: t.comando } : {}),
+      ...(t.passo ? { passo: t.passo } : {}),
       inicio: t.inicio,
       ...(t.fim !== undefined ? { fim: t.fim } : {}),
       ...(t.estado ? { estado: t.estado } : {}),
