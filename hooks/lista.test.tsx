@@ -411,3 +411,43 @@ test('o prompt ganha a instrução só quando o update_plan saiu', async ($, on)
   expect(com.sections[1]!.text).toMatch(/mcp__lista-fixa__lista/)
   expect((await compor(['Bash', PLANO])).sections.map(x => x.id)).toEqual(['intro'])
 })
+
+// Invariante 2 e 3 do CLAUDE.md: o nome e a forma da ferramenta do mod.
+test('a ferramenta do mod é registrada como lista, com os campos do update_plan', async ($, on) => {
+  const registradas: { name: string; inputSchema?: { properties?: Record<string, unknown> } }[] = []
+  on('tool.register', (_, e) => {
+    registradas.push(e as never)
+    return { value: { tool: `mcp__lista-fixa__${(e as { name: string }).name}` } } as never
+  })
+  motor(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(registradas.map(x => x.name)).toEqual(['lista'])
+  expect(Object.keys(registradas[0]!.inputSchema?.properties ?? {}).sort()).toEqual(['advance', 'done', 'items', 'scope', 'start'])
+  // o nome completo que o motor monta é o que o tool.list, o tool.call e o prompt usam
+  expect(`mcp__lista-fixa__${registradas[0]!.name}`).toBe(LISTA)
+})
+
+test('um subagente não mexe na lista do painel', async ($, on) => {
+  motor(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const r = await $.tool.call({ ...(lista3 as object), tool: LISTA, agentId: 'a1' } as never)
+  expect((r as { deny?: string; isError?: boolean; text?: string }).deny ?? (r as { text?: string }).text).toMatch(/sessão principal/)
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Construir$/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('lista feita pela ferramenta do mod: todos feitos e wrap_up concluem o painel', async ($, on) => {
+  motor(on)
+  on('turn.complete', () => ({ text: '' }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  const r = await $.tool.call({ tool: LISTA, done: [1, 2, 3] } as never)
+  expect((r as { result: unknown }).result).toBe('Plan updated: all steps completed.')
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'ok' } as never)
+  await $.turn.complete(fimDoTurno)
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /3 de 3 concluídos/ }))?.text).toBe('3 de 3 concluídos')
+  await ui.unmount()
+})

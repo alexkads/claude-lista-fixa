@@ -1,7 +1,7 @@
 {
   "name": "lista-fixa",
   "version": "0.4.0",
-  "description": "Painel fixo à direita com a última lista de tarefas do update_plan",
+  "description": "Lista de atividades num painel fixo à direita, no lugar do cartão do chat",
   "author": { "name": "alexkads" },
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
