@@ -749,10 +749,41 @@ test('cockpit: cada mudança da lista grava o JSON da sessão em ~/.claude/lista
   expect(foto.versao).toBe(1)
   expect(foto.pasta).toBe('app')
   expect(foto.lista.passos.map(p => p.situacao)).toEqual(['feito', 'agora', 'pendente'])
-  // O atual.json aponta esta sessão, para o cockpit web aberto sem ?sessao.
-  const atual = gravados.filter(g => g.path.endsWith('/atual.json')).pop()
-  expect(atual?.path).toBe('/Users/teste/.claude/lista-fixa/cockpit/atual.json')
-  expect(JSON.parse(atual?.text ?? '{}')).toEqual({ versao: 1, sessao: 'sessao-1' })
+})
+
+test('cockpit: o atual.json segue a sessão que ganha a tela, e não a que só mudou a lista', async ($, on) => {
+  const gravados: { path: string; text: string }[] = []
+  motor(on)
+  on('env.get', () => ({ value: '/Users/teste' }) as never)
+  on('session.id', () => ({ value: 'sessao-1' }) as never)
+  on('session.cwd', () => ({ value: '/Users/teste/Projects/app' }) as never)
+  on('fs.write', (_, e) => {
+    gravados.push(e as { path: string; text: string })
+    return { value: undefined } as never
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }) as never)
+  on('session.attach', (_, e) => ({ clientId: (e as { clientId: string }).clientId }) as never)
+  const atuais = () => gravados.filter(g => g.path === '/Users/teste/.claude/lista-fixa/cockpit/atual.json')
+  // Num terminal, abrir a sessão não a põe na tela do app: nada de atual.json.
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  await $.tool.call({ tool: LISTA, advance: true } as never)
+  await new Promise(r => setTimeout(r, 0))
+  expect(atuais()).toEqual([])
+  // Voltar a esta sessão no app desktop (attach) aponta o cockpit para ela.
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop-2' } as never)
+  await new Promise(r => setTimeout(r, 0))
+  expect(atuais().length).toBe(1)
+  expect(JSON.parse(atuais()[0]?.text ?? '{}')).toEqual({ versao: 1, sessao: 'sessao-1' })
+  // Um celular que se conecta não é a tela do app desktop.
+  await $.session.attach({ surface: 'mobile', clientId: 'celular' } as never)
+  await new Promise(r => setTimeout(r, 0))
+  expect(atuais().length).toBe(1)
+  // O clique no botão Cockpit também aponta, antes de abrir o app.
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  await ui.press({ key: 'cockpit' } as never)
+  expect(atuais().length).toBe(2)
+  await ui.unmount()
 })
 
 test('cockpit: sem id da sessão, o link abre o cockpit sem ?sessao', () => {

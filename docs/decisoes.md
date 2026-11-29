@@ -173,7 +173,13 @@ O cockpit também roda no painel Browser do Claude Desktop, como **WASM estátic
 - **O app** é instalado pelo `install.cmd` de `examples/lista-fixa-cockpit`, o mesmo instalador dos outros apps do RavenRS.
 - **Sem o app** (ou fora do macOS), o `open` falha, e um aviso aponta o instalador e o cockpit no navegador. Esse link passou para o menu `⋯`.
 
+**Acréscimo na 0.10.0: o cockpit segue a sessão na tela.** O `--sessao` só chega quando o app abre: com a janela aberta, o clique só a trazia para a frente na sessão antiga. Uma sonda mostrou que trocar de sessão no app desktop dispara `session.detach` na sessão que sai e `session.attach` (`surface: "desktop"`) na que entra.
+- O `atual.json` passou a dizer **qual sessão está na tela**, e não a última que mudou. O mod o grava no `session.start` e no `session.attach` do desktop, e no clique do botão Cockpit, antes do `open`.
+- Uma sessão trabalhando em segundo plano não grava o `atual.json`, então não toma o cockpit da que está aberta.
+- O app nativo e a página web sem `?sessao` leem o `atual.json` a cada segundo e trocam de sessão quando ele muda.
+
 **O que quebra se alguém desfizer:**
+- **Gravar o `atual.json` a cada mudança da lista:** a sessão que trabalha em segundo plano rouba o cockpit da que está na tela.
 - **Abrir o app sem clique** (no `session.start`, num tique): o mod passa a lançar janelas por conta própria, fora do D8.
 - **Tirar o aviso de falha:** sem o app, o botão parece não fazer nada.
 

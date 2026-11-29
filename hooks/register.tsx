@@ -65,10 +65,25 @@ async function gravarCockpit($: EngineInterface, encerrada = false) {
     if (novo === undefined) return
     await $.fs.write(arquivoCockpit, novo.texto)
     chaveCockpit = novo.chave
-    // O cockpit web aberto sem ?sessao segue a última sessão que mudou.
-    if (atualCockpit) await $.fs.write(atualCockpit, textoAtual(foto.sessao))
   } catch {
     // Sem HOME, sem disco ou sem permissão: o cockpit fica sem dados, o painel segue.
+  }
+}
+
+// 🔑 O atual.json diz qual sessão está na tela, e o cockpit (app e web sem ?sessao) a segue.
+// Grava quando a sessão ganha a tela do app desktop (session.start ou session.attach) e no
+// clique do botão Cockpit; nunca quando a lista só muda, para uma sessão em segundo plano
+// não tomar o cockpit da que está aberta (D8).
+async function gravarAtual($: EngineInterface) {
+  try {
+    if (atualCockpit === undefined) {
+      const home = await $.env.get('HOME')
+      if (!home) return
+      atualCockpit = `${pastaDoCockpit(home)}/${ARQUIVO_ATUAL}`
+    }
+    await $.fs.write(atualCockpit, textoAtual(await $.session.id()))
+  } catch {
+    // Sem HOME, sem disco ou sem permissão: o cockpit segue a sessão de antes.
   }
 }
 
@@ -80,6 +95,8 @@ export async function abrirCockpit($: EngineInterface, sessao: string | undefine
       `O app ${APP_COCKPIT} não abriu. Instale com o install.cmd de examples/lista-fixa-cockpit no RavenRS, ou use "Cockpit no navegador" no menu ⋯.`,
       { timeoutMs: 10000 },
     )
+  // Com o app já aberto, o --sessao não chega; o atual.json faz a janela trocar.
+  await gravarAtual($)
   try {
     const r = await $.process.run(comandoAbrirCockpit(sessao), { timeoutMs: 10000 })
     if (r.exitCode !== 0) falhou()
@@ -497,8 +514,17 @@ export const register: Register = on => {
     // Onde não existe update_plan (terminal, VS Code) o painel nunca aparece.
     const l = await read($, lista)
     if (l.passos.length > 0) void $.ui.open(ABRIR)
+    if (e.surface === 'desktop') void gravarAtual($)
     return r
   })
+
+  // Trocar de sessão no app desktop solta esta sessão (detach) e prende a outra (attach): a
+  // que ganha a tela passa a ser a do cockpit.
+  on('session.attach', { surface: 'desktop' }, async ($, e, next) => {
+    const r = await next(e)
+    await gravarAtual($)
+    return r
+  }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'lista' }, async ($, e) => {
     const pedido = (e.args ?? '').trim().toLowerCase()
