@@ -93,3 +93,10 @@ Instalado no escopo de usuário a partir do terminal, o mod também carrega nas 
 claude plugin validate .
 claude plugin test .
 ```
+
+Os testes automáticos não veem o app desktop. Antes de um PR que mexa na ferramenta da lista, no `tool.list`, no `prompt.compose` ou no painel, rode também o [roteiro de teste ao vivo](docs/teste-ao-vivo.md).
+
+## Para quem for mexer
+
+- [CLAUDE.md](CLAUDE.md): os invariantes que não podem quebrar, o que checar antes do PR e o que fazer depois do merge.
+- [docs/decisoes.md](docs/decisoes.md): por que o mod é como é, incluindo as tentativas que não funcionaram. Leia antes de mudar um ponto coberto por elas.

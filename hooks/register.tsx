@@ -8,6 +8,9 @@ const TITULO = 'Atividades'
 const PLANO = 'mcp__ccd_turn__update_plan'
 const FECHO = 'mcp__ccd_turn__wrap_up'
 // A ferramenta do mod que toma o lugar do update_plan no app desktop.
+// ⚠️ O motor monta este nome com o "name" de .claude-plugin/plugin.json
+// (lista-fixa) e o nome registrado no session.start (lista): renomear um dos
+// dois quebra o tool.list, o tool.call e o prompt. Ver CLAUDE.md, invariante 2.
 const LISTA = 'mcp__lista-fixa__lista'
 
 // Onde a lista aparece: no painel, com o update_plan fora do alcance do
@@ -15,6 +18,9 @@ const LISTA = 'mcp__lista-fixa__lista'
 export type Lugar = 'painel' | 'chat'
 let lugar: Lugar = 'painel'
 
+// ⚠️ Cópia da forma do update_plan do app (items, scope, advance, done, start).
+// Se o app mudar o update_plan, mude junto este esquema, a aplicar e a
+// DESCRICAO. Ver docs/decisoes.md, D2.
 const ESQUEMA = {
   type: 'object',
   properties: {
@@ -422,6 +428,8 @@ export const register: Register = on => {
     return r
   })
 
+  // ⚠️ Não apague: com /lista chat o Claude volta a usar o update_plan, e
+  // conversas antigas ainda o chamam. O painel espelha a lista a partir daqui.
   on('tool.call', { tool: PLANO }, async ($, e, next) => {
     const ran = await next(e)
     if (e.agentId === undefined && ran.deny === undefined && (ran as { isError?: boolean }).isError !== true) {
@@ -440,6 +448,9 @@ export const register: Register = on => {
     // Um erro do painel nunca vira erro da ferramenta para o Claude.
   }).catch(() => ({ result: 'Plan updated.' }))
 
+  // ⚠️ É isto que tira o cartão do chat (docs/decisoes.md, D1). Não troque por
+  // esconder a linha (ui.render ToolUse) nem por responder ao update_plan sem
+  // next(e): as duas coisas foram testadas ao vivo e o cartão continua.
   on('tool.list', async ($, e, next) => {
     const r = await next(e)
     if (r.deny !== undefined) return r
