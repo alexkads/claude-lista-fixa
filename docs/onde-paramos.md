@@ -33,14 +33,15 @@ O painel do mod não pode desenhar pela GPU. Só aceita os elementos do app, e o
 | #1131 | Timeline: minutos e horas, caber na largura, previsto | #1117 |
 | #1134 | TrackMap: circuito, 3D, zoom, câmera no carro, recursos de corrida | #1120 |
 | #1136 | Speedometer: velocímetro | #1133 |
+| #1169 | O cockpit usa os componentes definitivos e apaga `pista.rs` e `provisorio.rs` | — |
+| #1130 | Cockpit web no navegador do Claude Desktop (`--serve`) | — |
 
-#1131, #1134 e #1136 entraram num trem com um gate só (verde em 8m03s).
+#1131, #1134 e #1136 entraram num trem com um gate só (verde em 8m03s). O #1169 passou no gate em 0m58s e o #1130 em 2m30s; com eles, o build web do cockpit sai só do master (`1379696b9`).
 
 **Em espera, sem merge sem ok do Alex.** Cada um tem o rótulo e um comentário apontando para o #1165:
 
 | PR | O quê | Fecha | Falta |
 |---|---|---|---|
-| #1130 | Cockpit web no navegador do Claude Desktop (`--serve`) | — | revisão |
 | #1138 | WindowOptions: janela companheira, sempre por cima | #1116 | rebase no master e um gate |
 | #1139 | `background` e `grow` | #1125 | rebase no master e um gate |
 | #1141 | SegmentedControl só com ícones | #1119 | rebase no master e um gate |
@@ -49,8 +50,7 @@ O painel do mod não pode desenhar pela GPU. Só aceita os elementos do app, e o
 | #1147 | ListItem (rascunho) | #1121 | terminar e passar no gate |
 
 **Ainda não feito:**
-- o PR do cockpit que troca o provisório (`pista.rs`, `provisorio.rs`) pelos componentes definitivos;
-- o build web novo e a reinicialização do servidor em 4873;
+- o que depende dos PRs em espera ainda é provisório no cockpit, marcado com a issue no código e no README: #1116, #1118, #1119, #1121 e #1125. A versão que já usa esses PRs está no branch `claude/cockpit-componentes-completo` do RavenRS, sem PR;
 - as issues #1122 (densidade compacta), #1123 (tokens) e #1124 (tokens na pintura), ainda sem PR;
 - a issue nova #1151 (uma nota por PR no CHANGELOG).
 
@@ -64,16 +64,17 @@ O painel do mod não pode desenhar pela GPU. Só aceita os elementos do app, e o
 
   Ele não sobe sozinho depois de reiniciar o Mac.
 - **Janela nativa:** no checkout do RavenRS, `cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml` (`--demo` mostra a sessão de exemplo).
+  O build em uso foi feito do master em 29/11 (com o #1169 e o #1130), e o log fica em `serve.log` na mesma pasta.
 - **Desenhos:** Claude Design, projeto *lista-fixa · cockpit no RavenRS* (https://claude.ai/artifact/FvQsWnf6YLte8RtiwVu7T3), com as 8 telas reais de antes dos componentes definitivos.
 
 ## Próximos passos, em ordem
 
 1. **Revisar e juntar os PRs em espera do RavenRS** na ordem do #1165 (o Alex decide quando).
-2. **Abrir e juntar o PR que troca o provisório do cockpit** (`pista.rs`, `provisorio.rs`) pelos componentes definitivos.
-3. **Republicar o cockpit web** com a versão nova e trocar as 8 fotos no Claude Design.
+2. **Trocar o que ainda é provisório no cockpit** pelos componentes desses PRs, a partir do branch `claude/cockpit-componentes-completo`.
+3. **Refazer o build web** depois disso e trocar as 8 fotos no Claude Design.
 4. **Rodar o [roteiro ao vivo](teste-ao-vivo.md)** da 0.6.0 numa sessão nova (até aqui só foi testado com a cópia de teste).
 5. **Subir o servidor do cockpit no login** (LaunchAgent), se o Alex quiser.
-6. **Disco:** chegou a 16 GB livres. Depois da limpeza ficou em 52 GB (29/11). Os targets dos slots do RavenRS continuam grandes e ficam por regra.
+6. **Disco:** chegou a 16 GB livres. Depois da limpeza ficou em 50 GB (29/11). Os targets dos slots do RavenRS continuam grandes e ficam por regra.
 
 ## Para retomar numa sessão nova
 
