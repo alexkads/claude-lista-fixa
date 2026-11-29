@@ -1,7 +1,22 @@
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
-import type { Lista, Modelo, Passo, Situacao, Trabalho } from '../types'
+import type { Lista, Modelo, Passo, Saude, Situacao, Trabalho } from '../types'
+
+import {
+  SAUDE_VAZIA,
+  avisos,
+  cartaoAviso,
+  detalheSaude,
+  discoLivreGB,
+  faixaSaude,
+  linhaSaude,
+  nivelContexto,
+  ritmo,
+  textoRitmo,
+} from './saude.js'
+import type { Aviso, Ritmo } from './saude.js'
+import { fotoDoCockpit, pastaDoCockpit, textoSeMudou } from './cockpit.js'
 
 const PAINEL = 'lista-fixa'
 const TITULO = 'Atividades'
@@ -17,6 +32,50 @@ const LISTA = 'mcp__lista-fixa__lista'
 // Claude (padrão), ou de volta no chat, como o app faz sozinho.
 export type Lugar = 'painel' | 'chat'
 let lugar: Lugar = 'painel'
+
+// A versão e a cópia que está carregada, para saber se a atualização pegou.
+let rotulo = ''
+
+// 🔑 A janela do cockpit (app RavenRS) lê um JSON por sessão; o mod só o
+// escreve, e só quando algo mudou (docs/decisoes.md, D7).
+let arquivoCockpit: string | undefined
+let chaveCockpit: string | undefined
+async function gravarCockpit($: EngineInterface, encerrada = false) {
+  try {
+    if (arquivoCockpit === undefined) {
+      const home = await $.env.get('HOME')
+      if (!home) return
+      arquivoCockpit = `${pastaDoCockpit(home)}/${await $.session.id()}.json`
+    }
+    const [l, s, ts, pasta] = await Promise.all([read($, lista), read($, saude), read($, trabalhos), $.session.cwd()])
+    if (l.passos.length === 0 && !encerrada) return
+    const foto = fotoDoCockpit({
+      sessao: arquivoCockpit.split('/').pop()?.replace(/\.json$/, '') ?? '',
+      pasta,
+      mod: rotulo || undefined,
+      lista: l,
+      saude: s,
+      trabalhos: ts,
+      encerrada,
+      agora: Date.now(),
+    })
+    const novo = textoSeMudou(foto, chaveCockpit)
+    if (novo === undefined) return
+    await $.fs.write(arquivoCockpit, novo.texto)
+    chaveCockpit = novo.chave
+  } catch {
+    // Sem HOME, sem disco ou sem permissão: o cockpit fica sem dados, o painel segue.
+  }
+}
+
+// 🔑 "v0.5.0" para a cópia instalada, "· teste" para a da pasta de mods da
+// sessão (dev-mods) e "· pasta local" para um --plugin-dir. Com duas cópias
+// carregadas, é isto que diz qual delas desenha o painel.
+export const rotuloVersao = (versao: string | undefined, raiz: string) => {
+  if (!versao) return ''
+  const origem = raiz.includes('/dev-mods/') ? ' · teste' : raiz.includes('/plugins/cache/') ? '' : ' · pasta local'
+  return `v${versao}${origem}`
+}
 
 // ⚠️ Cópia da forma do update_plan do app (items, scope, advance, done, start).
 // Se o app mudar o update_plan, mude junto este esquema, a aplicar e a
@@ -88,6 +147,31 @@ const trabalhos = atom({ plugin: 'lista-fixa', key: 'trabalhos' } as const, [] a
   shape: 'trabalhos-1',
 })
 const MAX_TRABALHOS = 8
+
+// A saúde da sessão (contexto, limites, custo, disco) e se o detalhe está aberto.
+const saude = atom({ plugin: 'lista-fixa', key: 'saude' } as const, SAUDE_VAZIA, {
+  shape: 'saude-1',
+})
+const saudeAberta = atom({ plugin: 'lista-fixa', key: 'saudeAberta' } as const, false, {
+  shape: 'saude-aberta-1',
+})
+
+// 🔑 O disco é a única medida que o motor não entrega: o mod roda `df -k`
+// no volume de dados (macOS) ou na raiz. Ver docs/decisoes.md, D6.
+async function medirDisco($: EngineInterface) {
+  for (const pasta of ['/System/Volumes/Data', '/']) {
+    try {
+      const r = await $.process.run(['df', '-k', pasta], { timeoutMs: 5000 })
+      const gb = r.exitCode === 0 ? discoLivreGB(r.stdout) : undefined
+      if (gb !== undefined) {
+        await update($, saude, s => ({ ...s, disco: { livreGB: gb, medidoEm: Date.now() } }))
+        return
+      }
+    } catch {
+      // Sem df ou sem permissão: tenta a próxima pasta, e no fim fica sem disco.
+    }
+  }
+}
 
 type Pedido = {
   items?: unknown
@@ -321,6 +405,7 @@ async function registrarPlano($: EngineInterface, pedido: Pedido): Promise<Lista
       pergunta: l.pergunta,
     }))
     void $.ui.open(ABRIR)
+    void gravarCockpit($)
     return l
   } catch {
     // O painel nunca derruba o update_plan.
@@ -360,6 +445,12 @@ export const register: Register = on => {
     } catch {
       // Sem store: a lista fica no painel.
     }
+    try {
+      const manifesto = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version?: unknown }
+      rotulo = rotuloVersao(typeof manifesto.version === 'string' ? manifesto.version : undefined, $.plugin.root)
+    } catch {
+      // Sem leitura do manifesto: o painel fica sem a versão.
+    }
     // Registrada sempre; o hook de tool.list a tira onde o update_plan não existe.
     await $.tool.register({ name: 'lista', description: DESCRICAO, inputSchema: ESQUEMA, isDeferred: false }).catch(() => undefined)
     const r = await next(e)
@@ -372,8 +463,11 @@ export const register: Register = on => {
     // Redesenha a cada 30 s para o "há N min" andar; com trabalho em segundo
     // plano rodando, a cada 10 s, para a saída acompanhar.
     let tique = 0
+    void medirDisco($)
     $.clock.every(10000, () => {
       tique++
+      if (tique % 30 === 0) void medirDisco($)
+      void gravarCockpit($)
       void Promise.all([read($, lista), read($, trabalhos)]).then(([l, ts]) => {
         if (!l.passos.some(x => x.status === 'in_progress')) return
         if (ts.some(x => !x.fim) || tique % 3 === 0) $.ui.invalidate('ui.render')
@@ -404,16 +498,23 @@ export const register: Register = on => {
     await $.ui.open(ABRIR)
     return {
       text: ehModelo(pedido)
-        ? `Painel de atividades no modelo ${NOME[pedido]}.`
-        : 'Painel de atividades aberto à direita.',
+        ? `Painel de atividades no modelo ${NOME[pedido]}.${rotulo ? ` lista-fixa ${rotulo}.` : ''}`
+        : `Painel de atividades aberto à direita.${rotulo ? ` lista-fixa ${rotulo}.` : ''}`,
     }
   })
+
+  // A sessão acabou: o cockpit marca o arquivo, e o app deixa de mostrá-la.
+  on('session.end', async ($, e, next) => {
+    await gravarCockpit($, true)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       await update($, lista, l => (l.passos.length ? { ...l, rodando: true, paradaEm: undefined, fundo: false, pergunta: false } : l)).catch(
         () => undefined,
       )
+      void gravarCockpit($)
     }
     return next(e)
   })
@@ -424,6 +525,7 @@ export const register: Register = on => {
       await update($, lista, l =>
         l.passos.length ? { ...l, rodando: false, paradaEm: Date.now() } : l,
       ).catch(() => undefined)
+      void gravarCockpit($)
     }
     return r
   })
@@ -457,6 +559,31 @@ export const register: Register = on => {
     return { value: ferramentasNoLugar(r.value, lugar) }
     // Se algo falhar aqui, a sessão fica com as ferramentas de sempre.
   }).catch(($, e, next) => next(e))
+
+  // Contexto, limites e custo chegam prontos depois de cada turno. Ao passar
+  // de 80% de contexto, um aviso flutuante uma vez só (zera abaixo de 60%).
+  on('session.measure', async ($, e, next) => {
+    const r = await next(e)
+    {
+      let avisar: number | undefined
+      await update($, saude, s => {
+        const p = e.context.percent
+        const nivel = nivelContexto(p)
+        if (nivel === 'critico' && !s.avisouContexto) avisar = p
+        return {
+          ...s,
+          contexto: { percent: p, tokens: e.context.tokens, window: e.context.window },
+          limites: e.rateLimits.map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt })),
+          custo: e.cost?.usd ?? s.custo,
+          medidoEm: Date.now(),
+          avisouContexto: nivel === 'critico' ? true : nivel === 'calmo' ? false : s.avisouContexto,
+        }
+      }).catch(() => undefined)
+      void gravarCockpit($)
+      if (avisar !== undefined) $.ui.toast(`Contexto em ${avisar}%: a compactação automática está perto. Veja o painel de atividades.`, { timeoutMs: 8000 })
+    }
+    return r
+  })
 
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
@@ -542,6 +669,7 @@ export const register: Register = on => {
               encerrada: true,
             },
       ).catch(() => undefined)
+      void gravarCockpit($)
     }
     return ran
   }).catch(($, e, next) => (next.called ? { result: {} } : next(e)))
@@ -553,6 +681,8 @@ export const register: Register = on => {
     const m = await read($, modelo)
     const aberto = await read($, menuAberto)
     const verFeitos = await read($, feitosAbertos)
+    const s = await read($, saude).catch(() => SAUDE_VAZIA)
+    const verSaude = await read($, saudeAberta).catch(() => false)
     const agora = Date.now()
     const total = l.passos.length
     const feitos = l.passos.filter(x => x.status === 'completed').length
@@ -581,7 +711,13 @@ export const register: Register = on => {
         <Box flexDirection="column">
           <Text dimColor>
             {feitos} de {total} · {l.encerrada ? 'concluída' : parada ? 'parada' : 'atualizada'} às {hora(l.atualizada)}
+            {rotulo ? ` · ${rotulo}` : ''}
           </Text>
+          {(() => {
+            const a = avisos(s, agora, atual?.content)[0]
+            const t = linhaSaude(s, a)
+            return t ? <Text color={a ? (a.nivel === 'critico' ? 'error' : 'warning') : 'subtle'}>{t}</Text> : undefined
+          })()}
           <Text> </Text>
           {l.passos.map(x =>
             x.status === 'completed' ? (
@@ -602,12 +738,31 @@ export const register: Register = on => {
     }
 
     const espera = l.pergunta ? 'pergunta' : l.fundo ? 'fundo' : 'encerrado'
-    const d: Dados = { l, total, feitos, atual, parada, espera, agora, verFeitos, fundos }
+    const d: Dados = {
+      l,
+      total,
+      feitos,
+      atual,
+      parada,
+      espera,
+      agora,
+      verFeitos,
+      fundos,
+      saude: s,
+      avisos: avisos(s, agora, atual?.content),
+      ritmo: l.encerrada ? undefined : ritmo(l.passos, agora),
+      abrirSaude: () => update($, saudeAberta, () => true),
+    }
 
     if (e.props.placement === 'widget') return widget(ui, d)
 
-    const corpo =
-      l.encerrada ? concluida(ui, d) : m === 'foco' ? foco(ui, d, $) : m === 'compacto' ? compacto(ui, d) : linha(ui, d, $)
+    const corpo = verSaude
+      ? detalheSaude(ui, s, d.ritmo, agora, () => update($, saudeAberta, () => false))
+      : m === 'foco'
+          ? foco(ui, d, $)
+          : m === 'compacto'
+            ? compacto(ui, d)
+            : linha(ui, d, $)
 
     const { Button } = ui
     return (
@@ -615,6 +770,7 @@ export const register: Register = on => {
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" paddingX={1}>
           <Text size="caption" dimColor>
             {NOME[m]}
+            {rotulo ? ` · ${rotulo}` : ''}
           </Text>
           <Button key="menu" hotkey="m" plain dimColor label="⋯" onPress={() => update($, menuAberto, x => !x)} />
         </Box>
@@ -660,6 +816,11 @@ export const register: Register = on => {
               }}
             />
             <Button key="fechar" plain dimColor label="Fechar" onPress={() => update($, menuAberto, () => false)} />
+            {rotulo && (
+              <Text size="caption" dimColor>
+                lista-fixa {rotulo}
+              </Text>
+            )}
           </Box>
         )}
       </Box>
@@ -684,6 +845,12 @@ type Dados = {
   verFeitos: boolean
   /** trabalhos em segundo plano do passo atual, com o fim da saída */
   fundos: Fundo[]
+  /** contexto, limites, custo e disco */
+  saude: Saude
+  /** do pior para o mais leve; só o primeiro ganha cartão */
+  avisos: Aviso[]
+  ritmo: Ritmo | undefined
+  abrirSaude: () => unknown
 }
 
 type Fundo = Trabalho & Saida
@@ -883,6 +1050,22 @@ const linhaSimples = (ui: Elementos, x: Passo, linha: boolean) => {
   )
 }
 
+// Ritmo, o cartão do pior aviso e a faixa da saúde da sessão (D6).
+const blocoSaude = (ui: Elementos, d: Dados) => {
+  const r = textoRitmo(d.ritmo)
+  return (
+    <ui.Box flexDirection="column" gap={1}>
+      {r && (
+        <ui.Text size="caption" dimColor>
+          {r}
+        </ui.Text>
+      )}
+      {cartaoAviso(ui, d.avisos[0])}
+      {faixaSaude(ui, d.saude, d.abrirSaude)}
+    </ui.Box>
+  )
+}
+
 const progresso = (ui: Elementos, d: Dados) => (
   <ui.Progress
     label={`${d.feitos} de ${d.total} passos`}
@@ -897,12 +1080,14 @@ const progresso = (ui: Elementos, d: Dados) => (
 const linha = (ui: Elementos, d: Dados, $: Engine) => {
   const { Box, Text, Button } = ui
   const feitos = d.l.passos.filter(x => x.status === 'completed')
-  const recolher = feitos.length > 3 && !d.verFeitos
+  // Concluída, a Linha do tempo mostra todos os passos.
+  const recolher = !d.l.encerrada && feitos.length > 3 && !d.verFeitos
   const visiveis = d.l.passos.filter(x => !(recolher && x.status === 'completed'))
   const proximo = d.l.passos.find(x => x.status === 'pending')
   return (
     <Box flexDirection="column" gap={1} paddingX={1}>
-      {progresso(ui, d)}
+      {d.l.encerrada ? resumoConcluida(ui, d) : progresso(ui, d)}
+      {blocoSaude(ui, d)}
       <Box flexDirection="column">
         {recolher && (
           <Button
@@ -937,6 +1122,7 @@ const foco = (ui: Elementos, d: Dados, $: Engine) => {
   const feitos = d.l.passos.filter(x => x.status === 'completed')
   return (
     <Box flexDirection="column" gap={1} paddingX={1}>
+      {d.l.encerrada ? resumoConcluida(ui, d) : (
       <Box flexDirection="row" alignItems="center" gap={2} paddingX={1} paddingY={1} borderStyle="round" borderColor="subtle">
         <ui.Svg source={svgAnel(d.feitos, d.total, 64, d.parada)} alt={`${d.feitos} de ${d.total} passos feitos`} width={64} height={64} isInteractive />
         <Box flexDirection="column" flexShrink={1}>
@@ -954,6 +1140,8 @@ const foco = (ui: Elementos, d: Dados, $: Engine) => {
           {d.fundos.map(t => detalheFundo(ui, t, d.agora))}
         </Box>
       </Box>
+      )}
+      {blocoSaude(ui, d)}
       {pendentes.length > 0 && (
         <Box flexDirection="column">
           <Text size="caption" weight="semibold" dimColor>
@@ -985,14 +1173,16 @@ const compacto = (ui: Elementos, d: Dados) => {
   return (
     <Box flexDirection="column" gap={1} paddingX={1}>
       <Box flexDirection="row" justifyContent="space-between">
-        <Text size="caption" dimColor tabular>
+        <Text size="caption" dimColor={!d.l.encerrada} color={d.l.encerrada ? 'success' : undefined} tabular>
           {d.feitos} de {d.total}
+          {d.l.encerrada ? ' · concluída' : ''}
         </Text>
         <Text size="caption" dimColor tabular>
           {pct}% · {hora(d.l.atualizada)}
         </Text>
       </Box>
       <ui.Svg source={svgSegmentos(d.l.passos)} alt={`${d.feitos} de ${d.total} passos feitos`} width={360} height={6} isInteractive />
+      {blocoSaude(ui, d)}
       <Box flexDirection="column">
         {d.l.passos.map((x, i) => {
           const n = String(i + 1).padStart(2, '0')
@@ -1031,24 +1221,24 @@ const compacto = (ui: Elementos, d: Dados) => {
 }
 
 // Estado concluída (todos os modelos)
-const concluida = (ui: Elementos, d: Dados) => {
+// 🔑 Lista concluída: o cartão de resumo. Cada modelo continua com o próprio
+// desenho embaixo dele; antes um desenho único tomava o lugar de todos, e
+// trocar de modelo com a lista concluída parecia não fazer nada.
+const resumoConcluida = (ui: Elementos, d: Dados) => {
   const { Box, Text } = ui
   const fim = Math.max(...d.l.passos.map(x => x.fim ?? 0), d.l.atualizada)
   return (
-    <Box flexDirection="column" gap={1} paddingX={1}>
-      <Box flexDirection="row" alignItems="center" gap={2} paddingX={1} paddingY={1} borderStyle="round" borderColor="success">
-        <ui.Svg source={svgAnel(d.total, d.total, 48, false)} alt="Concluída" width={48} height={48} isInteractive />
-        <Box flexDirection="column">
-          <Text size="heading" weight="semibold">
-            {d.total} de {d.total} concluídos
-          </Text>
-          <Text size="caption" dimColor tabular>
-            {d.l.comecou ? `em ${duracao(fim - d.l.comecou)} · ` : ''}
-            {hora(fim)}
-          </Text>
-        </Box>
+    <Box flexDirection="row" alignItems="center" gap={2} paddingX={1} paddingY={1} borderStyle="round" borderColor="success">
+      <ui.Svg source={svgAnel(d.total, d.total, 48, false)} alt="Concluída" width={48} height={48} isInteractive />
+      <Box flexDirection="column">
+        <Text size="heading" weight="semibold">
+          {d.total} de {d.total} concluídos
+        </Text>
+        <Text size="caption" dimColor tabular>
+          {d.l.comecou ? `em ${duracao(fim - d.l.comecou)} · ` : ''}
+          {hora(fim)}
+        </Text>
       </Box>
-      <Box flexDirection="column">{d.l.passos.map(x => linhaSimples(ui, x, false))}</Box>
     </Box>
   )
 }
@@ -1070,6 +1260,11 @@ const widget = (ui: Elementos, d: Dados) => {
       {!d.l.encerrada && d.fundos[0] && (
         <Text size="caption" dimColor>
           {rotuloTrabalho(d.fundos[0], d.agora)}
+        </Text>
+      )}
+      {d.avisos[0] && (
+        <Text size="caption" color={d.avisos[0].nivel === 'critico' ? 'error' : 'warning'}>
+          {linhaSaude(d.saude, d.avisos[0])}
         </Text>
       )}
     </Box>

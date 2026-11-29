@@ -36,6 +36,20 @@ O botão **⋯** no topo do painel abre um menu flutuante para escolher o modelo
 | **Foco no agora** | Cartão grande com o anel de progresso e o passo atual; "A seguir" com os pendentes; feitos recolhíveis. |
 | **Compacto** | Barra com um segmento por passo e lista numerada, densa, para planos longos. |
 
+## Saúde da sessão
+
+Embaixo do placar, uma faixa discreta mostra o **contexto**, os **limites de uso** (só quando o plano tem janela de 5 horas ou de 7 dias; o Ultra não tem), o **custo** da sessão e o **disco livre**, além do **ritmo** ("~7 min por passo · faltam ~14 min"). Quando algo passa do limite, o pior aviso ganha um cartão com o que fazer. Os outros viram pontos coloridos na faixa:
+
+| Medida | Atenção (amarelo) | Crítico (vermelho) |
+| --- | --- | --- |
+| Contexto | 60% | 80%, com a sugestão `/compact foco no passo "…"` |
+| Limites de 5h, 7 dias e gasto | 80% | 95%, com a hora em que reinicia |
+| Disco livre | abaixo de 60 GB | abaixo de 30 GB |
+
+Quando o contexto passa de 80%, um aviso flutuante aparece uma vez. **Saúde da sessão ▸** abre o detalhe, com contexto em tokens, as janelas com o reset, custo, disco e ritmo. No terminal e no painel minimizado, sai uma linha com o pior aviso.
+
+A versão aparece no cabeçalho, ao lado do nome do modelo (`Linha do tempo · v0.5.0`), no fim do menu ⋯ e na resposta do `/lista`. Uma cópia de teste mostra `· teste`, e um `--plugin-dir` mostra `· pasta local`. Assim dá para saber se a atualização pegou.
+
 Atalhos com o painel focado: `1`, `2`, `3` trocam o modelo e `m` abre o menu. Também dá para trocar com `/lista linha`, `/lista foco` ou `/lista compacto`. `/lista chat` e `/lista painel` dizem onde a lista fica (veja acima).
 
 Em todos os modelos: quando o turno acabou com um passo em andamento, o painel diz **quem espera**: **Parada há N min / Aguardando sua resposta** só depois de um `AskUserQuestion`; **Em segundo plano** quando o turno abriu um `Monitor` ou um `Bash` com `run_in_background` (não é preciso responder); **Turno encerrado / Sem pergunta pendente** nos demais casos, **Concluída** com o tempo total depois do `wrap_up`, e uma versão curta quando o painel está minimizado.
@@ -50,6 +64,25 @@ Quando o comando manda a saída para outro lugar, o cartão diz isso em vez de p
 
 O painel não recebe clique com o botão direito do mouse: o app desktop não entrega esse evento a um mod. Por isso o menu abre no **⋯**.
 
+## Cockpit de F1 numa janela do RavenRS
+
+O painel do mod só pode usar os elementos do app. As telas ricas, desenhadas na GPU, ficam num app à parte feito com o [RavenRS](https://github.com/alexkads/RavenRS): `examples/lista-fixa-cockpit`.
+
+- O mod grava o retrato da sessão em `~/.claude/lista-fixa/cockpit/<sessão>.json` a cada mudança (passos, contexto, custo, disco).
+- O app lê essa pasta e mostra a sessão viva mais recente como um cockpit: volta, luzes de troca para o contexto, um circuito de partículas com um setor por passo, tempos por setor, combustível, ritmo, disco e o rádio do box.
+- Abrir, no checkout do RavenRS:
+
+```bash
+cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml
+```
+
+`--demo` mostra uma sessão de exemplo. O mod nunca abre o app sozinho.
+
+![Os 8 layouts do cockpit: Cockpit, Linha do tempo, Foco no agora, Compacto, Tempo, Painel de bordo, Checklist e Zen](docs/cockpit-layouts.png)
+
+- **8 layouts**, trocados pela barra de ícones no topo ou pelas teclas 1 a 8: Cockpit, Linha do tempo, Foco no agora, Compacto, Tempo (Gantt), Painel de bordo, Checklist e Zen. A escolha fica guardada.
+- **O circuito muda com a lista:** um setor por tarefa, do tamanho do tempo dela. Tarefas demoradas ou de risco (testar, validar, migrar, deploy, PR) viram chicanes e grampos.
+
 ## Onde funciona
 
 No app desktop do Claude, aba Code: é lá que existe a ferramenta `update_plan`. No terminal, no VS Code e no celular o mod fica quieto e o painel não abre.
@@ -59,13 +92,16 @@ No app desktop do Claude, aba Code: é lá que existe a ferramenta `update_plan`
 - Lê as entradas das ferramentas `update_plan`, `wrap_up`, `Bash`, `Monitor`, `TaskStop` e `AskUserQuestion` da própria sessão.
 - **Muda como o Claude trabalha num ponto:** no app desktop, tira o `update_plan` do alcance do Claude e oferece a ferramenta do mod no lugar, com uma seção no prompt de sistema dizendo isso. `/lista chat` desfaz.
 - Guarda a lista no estado da sessão (`$.state`) e, entre sessões (`$.store`), só o modelo do painel e onde a lista fica.
-- Lê o fim (4 KB) dos arquivos de saída dos comandos em segundo plano, e o log para onde um comando redirecionou a saída. Não escreve arquivos.
-- Não acessa rede, processos nem variáveis de ambiente; não envia dados a lugar nenhum.
+- Lê o fim (4 KB) dos arquivos de saída dos comandos em segundo plano, e o log para onde um comando redirecionou a saída.
+- **Escreve um arquivo por sessão** em `~/.claude/lista-fixa/cockpit/`, com a lista e a saúde da sessão, para o app do cockpit. Só grava quando algo muda.
+- Lê o contexto, os limites de uso e o custo que o motor entrega depois de cada turno (`session.measure`).
+- **Roda um único processo:** `df -k` no volume de dados, a cada 5 min, para medir o disco livre. Ele só lê e tem tempo limite de 5 s.
+- Lê só a variável `HOME`, para achar a pasta do cockpit. Não acessa rede nem envia dados a lugar nenhum.
 - Não muda permissões nem configurações do Claude.
 
 ## In English
 
-Puts the turn's task list in a pane pinned on the right of the chat in the Claude desktop app, in place of the card the app draws under the last message, so it stays visible between replies and after the turn ends. Done, in-progress and pending steps get ✓, ◐ and ◌. In the desktop app the mod removes `mcp__ccd_turn__update_plan` from the model's tools (a `tool.list` hook), registers `mcp__lista-fixa__lista` with the same fields, and adds a system prompt section saying so; without an `update_plan` call the app draws no card. The cost: the app no longer knows the plan, so it is not shown over Remote Control and plan-based buttons may be missing. `/lista chat` brings the app's list back; `/lista painel` returns to the pane. It reads the session's own tool inputs and the tail of background commands' output files, keeps the list in session state, and makes no network or process calls. Outside the desktop app's Code tab there is no `update_plan`, so nothing is replaced and the pane never opens.
+Puts the turn's task list in a pane pinned on the right of the chat in the Claude desktop app, in place of the card the app draws under the last message, so it stays visible between replies and after the turn ends. Done, in-progress and pending steps get ✓, ◐ and ◌. In the desktop app the mod removes `mcp__ccd_turn__update_plan` from the model's tools (a `tool.list` hook), registers `mcp__lista-fixa__lista` with the same fields, and adds a system prompt section saying so; without an `update_plan` call the app draws no card. The cost: the app no longer knows the plan, so it is not shown over Remote Control and plan-based buttons may be missing. `/lista chat` brings the app's list back; `/lista painel` returns to the pane. Under the progress bar a session-health strip shows context fill, usage limits (only on plans with 5-hour or 7-day windows), session cost, free disk and pace; the worst warning gets a card with what to do (context ≥80% suggests `/compact` focused on the current step), and a toast fires once when context crosses 80%. It reads the session's own tool inputs, the tail of background commands' output files and the engine's `session.measure` figures, runs only `df -k` every 5 minutes for the disk, keeps state in the session, writes one JSON file per session to `~/.claude/lista-fixa/cockpit/` for the RavenRS cockpit app (`examples/lista-fixa-cockpit`: a GPU-drawn F1 cockpit window beside Claude), and makes no network calls. Outside the desktop app's Code tab there is no `update_plan`, so nothing is replaced and the pane never opens.
 
 ## Instalar
 

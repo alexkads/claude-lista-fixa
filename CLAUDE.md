@@ -16,6 +16,14 @@ Mod do Claude Code (hooks em `hooks/register.tsx`, testes em `hooks/lista.test.t
 7. **A seção do prompt (`lista-fixa:lista`) só entra quando a ferramenta do mod está presente e o `update_plan` não.**
 8. **Estado salvo:** mudou a forma de um `atom` (`lista`, `trabalhos`, …)? Troque o `shape` dele (por exemplo `lista-2` → `lista-3`). Prefira guardar o dado novo num `atom` à parte, como `trabalhos` fez.
 9. **O cartão do segundo plano nunca mente sobre a saída** (D5). Uma saída retida por `| tail`, `| sort` ou `| wc` é avisada, e as linhas de comandos anteriores da cadeia não aparecem como se fossem do comando.
+10. **Saúde da sessão** (D6):
+    - os dados vêm do `session.measure`, sem relógio consultando `$.session.usage()`;
+    - só o pior aviso ganha cartão;
+    - o toast de contexto sai uma vez por subida acima de 80%;
+    - as faixas (60/80 no contexto, 80/95 nos limites, 60/30 GB no disco) estão em `hooks/saude.tsx` e nos testes: mude os dois juntos.
+11. **O único processo que o mod roda é `df -k`**, só leitura, com tempo limite. Qualquer outro processo é decisão nova: registre em `docs/decisoes.md` e no README.
+12. **O modelo escolhido vale em todos os estados**, inclusive com a lista concluída: cada modelo desenha a própria versão concluída (`resumoConcluida` mais o corpo do modelo). Um desenho único para a lista concluída faz a troca de modelo parecer quebrada. O teste "lista concluída: cada modelo continua com o próprio desenho" prende isso.
+13. **O cockpit (D7) só recebe um arquivo.** O mod grava `~/.claude/lista-fixa/cockpit/<sessão>.json` quando algo muda e nunca abre o app. Mudou a forma do JSON? Suba `VERSAO_COCKPIT` em `hooks/cockpit.ts` e a `VERSAO` do app no RavenRS juntas.
 
 ## Antes de abrir um PR
 

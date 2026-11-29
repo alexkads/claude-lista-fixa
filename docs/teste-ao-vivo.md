@@ -4,6 +4,11 @@ O que os testes automáticos não alcançam: o app desktop desenhando (ou não) 
 
 Anote no PR o resultado de cada item.
 
+## 0. Qual cópia está carregada
+
+- [ ] O cabeçalho do painel mostra a versão esperada ao lado do modelo: `v0.5.0` para a instalada, `v0.5.0 · teste` para a cópia da pasta de mods da sessão e `v0.5.0 · pasta local` para um `--plugin-dir`. O fim do menu ⋯ e a resposta do `/lista` mostram o mesmo.
+- [ ] Com duas cópias do mod carregadas (a instalada e a de teste, ambas chamadas `lista-fixa`), **os cliques do painel podem ir para a cópia errada**. Desligue a instalada (`claude plugin disable lista-fixa@claude-lista-fixa`) **e reinicie a sessão** antes de testar botões, porque desligar não descarrega uma sessão já aberta. Religue no fim.
+
 ## 1. A lista só no painel (D1)
 
 Numa sessão da aba Code do app desktop, com o mod carregado:
@@ -15,6 +20,8 @@ Numa sessão da aba Code do app desktop, com o mod carregado:
 - [ ] Com o `wrap_up`, o painel marca **Concluída**, e o quadro de próximo passo do app aparece.
 
 Para confirmar quem respondeu: o app responde a um `advance` com o número do passo. Se aparecer só `Plan updated.` numa chamada ao `update_plan`, o app não a recebeu.
+
+- [ ] Com a lista **concluída**, troque entre os três modelos: cada um continua com o próprio desenho (Linha do tempo com todos os passos, Foco no agora com os feitos recolhidos, Compacto com a lista numerada e "concluída" no cabeçalho).
 
 ## 2. Saída de emergência
 
@@ -37,7 +44,24 @@ Para confirmar quem respondeu: o app responde a um `advance` com o número do pa
 - [ ] `… > /caminho/absoluto/x.log 2>&1` em segundo plano: o cartão lê o fim do log e diz "log x.log atualizado há N min".
 - [ ] Quando o comando termina, o cartão troca para ✓ **terminou** (ou ■ **falhou**).
 
-## 6. Quem espera (D3)
+## 6. Saúde da sessão (D6)
+
+- [ ] Depois do primeiro turno, a faixa mostra o contexto, o custo e o disco, e os limites de uso só num plano com janela de 5h ou 7 dias (o Ultra não tem). Os números batem com o `/context`, o `/cost` e o `df -h /System/Volumes/Data`.
+- [ ] Com o contexto entre 60% e 79%, aparece um cartão amarelo "Contexto em N%". Com 80% ou mais, o cartão fica vermelho, mostra a sugestão `/compact foco no passo "…"` e sai **um** aviso flutuante.
+- [ ] Com o disco abaixo de 60 GB, o ponto amarelo aparece na faixa (e o cartão também, se ele for o pior aviso).
+- [ ] **Saúde da sessão ▸** abre o detalhe, e **◂ Voltar à lista** volta.
+- [ ] No terminal e no painel minimizado, aparece uma linha com o pior aviso.
+
+## 7. Quem espera (D3)
 
 - [ ] Um turno que termina com uma pergunta (`AskUserQuestion`): **Aguardando sua resposta**.
 - [ ] Um turno que termina com um passo aberto e nenhuma pergunta: **Turno encerrado · Sem pergunta pendente**.
+
+## 8. Cockpit no RavenRS (D7)
+
+- [ ] Depois do primeiro `lista` da sessão, existe `~/.claude/lista-fixa/cockpit/<id-da-sessão>.json` com `"versao": 1` e os passos da lista.
+- [ ] Um turno sem mudança na lista nem na saúde não regrava o arquivo (a data de modificação não muda).
+- [ ] No checkout do RavenRS, `cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml` mostra esta sessão: volta, circuito com um setor por passo, luzes de troca no nível do contexto.
+- [ ] Avançar um passo na sessão muda o cockpit em menos de 1 s, e o carro passa para o setor seguinte.
+- [ ] As teclas 1 a 8 trocam o layout, e o layout escolhido volta ao reabrir a janela.
+- [ ] Ao sair da sessão (`/exit`), o arquivo fica com `"encerrada": true`, e o cockpit passa para outra sessão viva, se houver.
