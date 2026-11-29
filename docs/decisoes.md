@@ -99,6 +99,54 @@ Se o log não existir ou não puder ser lido, o painel volta ao arquivo da taref
 
 ---
 
+## D6. Saúde da sessão no painel (0.5.0)
+
+**Contexto.** O painel só mostrava a lista. Quem acompanha uma tarefa longa precisa saber também se o contexto está perto da compactação automática, se o limite de uso vai acabar e se o disco aguenta mais uma compilação. O desenho foi aprovado no Claude Design: o canvas "lista-fixa · painel com saúde da sessão" tem quatro pranchetas, para sessão calma, atenção, crítico e detalhe.
+
+**Decisão.** O código fica em `hooks/saude.tsx`, com as funções puras e o desenho, e o `register.tsx` só faz a ligação.
+
+- **Dados.** Contexto (`percent`, `tokens`, `window`), limites (`five_hour`, `seven_day`, `spend_limit`) e custo vêm do evento **`session.measure`**, que o motor dispara depois de cada turno sem custo. O mod não consulta `$.session.usage()`.
+- **Disco.** É a única medida que o motor não entrega. O mod roda `df -k /System/Volumes/Data` (macOS), ou `df -k /` como reserva, com `$.process.run`, na abertura da sessão e a cada 5 min (30 tiques de 10 s). **Isso muda um princípio do mod, que antes não rodava processos.** O `df` só lê, não precisa de shell e tem tempo limite de 5 s.
+- **Ritmo.** É a média dos passos feitos com início e fim. "Falta" soma os pendentes vezes a média, mais o que sobra do passo atual. Sem nenhum passo medido, não aparece nada.
+- **Faixas:**
+
+| Medida | Atenção | Crítico |
+| --- | --- | --- |
+| Contexto | 60% a 79% | 80% ou mais (a compactação automática chega perto de 90%) |
+| Limites de 5h, 7 dias e gasto | 80% a 94% | 95% ou mais |
+| Disco livre | abaixo de 60 GB (a regra de limpeza do Alex) | abaixo de 30 GB |
+
+- **Hierarquia.** Só o pior aviso ganha cartão (`avisos(...)[0]`). Os outros viram pontos coloridos na faixa, para o painel não virar um painel de alarmes. Cada aviso traz a ação junto: no contexto crítico, a sugestão `/compact foco no passo "<passo atual>"`.
+- **Aviso flutuante.** Quando o contexto passa de 80%, sai **um** toast. Ele só volta a aparecer depois que o contexto cair abaixo de 60% (`avisouContexto`).
+- **Onde aparece:** nos três modelos, embaixo do placar; no painel concluído, só a faixa e o cartão; no minimizado e no terminal, uma linha com o pior aviso. O botão "Saúde da sessão ▸" abre o detalhe (`saudeAberta`).
+- **Estado.** Fica nos `atom`s próprios `saude` (`saude-1`) e `saudeAberta` (`saude-aberta-1`), fora de `lista`.
+
+**O que quebra se alguém desfizer:**
+- **Ler `$.session.usage()` num relógio:** gasta à toa, porque o `session.measure` já empurra as medidas.
+- **Mostrar todos os avisos como cartão:** o painel vira alarme, e o pior aviso se perde.
+- **Tirar o limite do toast:** um aviso a cada turno acima de 80%.
+
+---
+
+## D7. O cockpit numa janela do RavenRS (0.6.0)
+
+**Problema.** O Alex quis as telas do mod "no estilo RavenRS, com renderização pela GPU". A API de mods não deixa: o painel só aceita os elementos do app (Box, Text, Button, Svg, Progress…), o `Client` desenha com os mesmos elementos, e o `Shader` só vale no fundo da janela (`Backdrop`). Uma prova com o fundo desenhado pela GPU foi feita e descartada: trocar o fundo não era o pedido.
+
+**Decisão.** As telas ricas vivem num **app nativo feito com o RavenRS** (`examples/lista-fixa-cockpit` no repositório do RavenRS), numa janela própria ao lado do Claude. O mod só alimenta esse app:
+
+- A cada mudança da lista, da saúde ou do turno, e num tique de 10 s, o mod grava `~/.claude/lista-fixa/cockpit/<id-da-sessão>.json` (`hooks/cockpit.ts`, formato `versao: 1`).
+- Só grava quando algo mudou além do horário (`textoSeMudou`). No `session.end`, grava `encerrada: true`.
+- O mod **não abre nem roda** o app. O único processo continua sendo o `df -k` (invariante 11). O arquivo fica na pasta do usuário e não sai da máquina.
+- O app lê a pasta numa thread, pega o retrato vivo mais recente e redesenha. O circuito e as luzes de troca são pintados a cada quadro na GPU.
+- O painel do mod continua igual: é a reserva e funciona sem o app.
+
+**O que quebra se alguém desfizer:**
+- **Mudar a forma do JSON sem subir `VERSAO_COCKPIT`** (e `VERSAO` no app): o app lê lixo ou deixa de mostrar a sessão.
+- **Gravar a cada redesenho:** escrita em disco sem parar. A comparação sem o horário evita isso.
+- **O mod abrir o app:** vira um segundo processo, fora do invariante 11.
+
+---
+
 ## Lições de ferramenta
 
 - **Os tipos de MCP são gerados na máquina** (`.claude-plugin/types/claude-code-mcp/`, ignorado pelo git) pela última sessão que carregou o mod. Uma sessão de CLI aberta com `--plugin-dir` os regera **sem** as ferramentas `mcp__ccd_turn__*` do app. Aí o `tsc -p .` acusa erros falsos, e o `claude plugin validate` estoura 2048 MiB. Faça a checagem de tipos com os tipos que o motor grava para o guia de mods (veja o CLAUDE.md) e compare com o `main`.

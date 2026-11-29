@@ -1,7 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { destinoDaSaida, ferramentasNoLugar } from './register.js'
+import { destinoDaSaida, ferramentasNoLugar, rotuloVersao } from './register.js'
+import { fotoDoCockpit, textoSeMudou } from './cockpit.js'
+import { avisos, discoLivreGB, nivelContexto, nivelDisco, nivelLimite, ritmo, textoRitmo } from './saude.js'
 
 const PAINEL = {
   plugin: 'lista-fixa',
@@ -450,4 +452,260 @@ test('lista feita pela ferramenta do mod: todos feitos e wrap_up concluem o pain
   const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /3 de 3 concluídos/ }))?.text).toBe('3 de 3 concluídos')
   await ui.unmount()
+})
+
+// ---------------------------------------------------------------- saúde da sessão (D6)
+
+test('faixas: contexto, limites e disco mudam de nível nos limites combinados', () => {
+  expect([undefined, 59, 60, 79, 80, 93].map(nivelContexto)).toEqual(['calmo', 'calmo', 'atencao', 'atencao', 'critico', 'critico'])
+  expect([79.9, 80, 94.9, 95].map(nivelLimite)).toEqual(['calmo', 'atencao', 'atencao', 'critico'])
+  expect([undefined, 60, 59.9, 30, 29.9].map(nivelDisco)).toEqual(['calmo', 'calmo', 'atencao', 'atencao', 'critico'])
+})
+
+test('avisos vêm do pior para o mais leve; o crítico de contexto sugere /compact com o passo', () => {
+  const agora = Date.parse('2026-11-29T08:00:00')
+  const a = avisos(
+    {
+      contexto: { percent: 93, tokens: 186000, window: 200000 },
+      limites: [{ kind: 'five_hour', percentUsed: 91, resetsAt: '2026-11-29T10:00:00' }],
+      disco: { livreGB: 57, medidoEm: agora },
+    },
+    agora,
+    'Avaliar #859',
+  )
+  expect(a.map(x => x.id)).toEqual(['contexto', 'limite-five_hour', 'disco'])
+  expect(a[0]!.titulo).toBe('Contexto em 93%')
+  expect(a[0]!.acao).toBe('/compact foco no passo "Avaliar #859"')
+  expect(a[1]!.titulo).toBe('Limite de 5h em 91%')
+  expect(a[1]!.detalhe).toBe('reinicia às 10:00')
+  expect(a[2]!.titulo).toBe('Disco com 57 GB livres')
+  // tudo calmo: nenhum aviso
+  expect(avisos({ contexto: { percent: 40, window: 200000 }, limites: [], disco: { livreGB: 85, medidoEm: 0 } }, agora)).toEqual([])
+})
+
+test('ritmo: média dos passos medidos e quanto falta', () => {
+  const m = 60000
+  const r = ritmo(
+    [
+      { content: 'a', status: 'completed', inicio: 0, fim: 6 * m },
+      { content: 'b', status: 'completed', inicio: 6 * m, fim: 14 * m },
+      { content: 'c', status: 'in_progress', inicio: 14 * m },
+      { content: 'd', status: 'pending' },
+    ],
+    17 * m,
+  )
+  expect(r?.mediaMs).toBe(7 * m)
+  // d inteiro (7) + o resto de c (7 - 3 = 4)
+  expect(r?.faltaMs).toBe(11 * m)
+  expect(textoRitmo(r)).toBe('~7 min por passo · faltam ~11 min')
+  expect(ritmo([{ content: 'a', status: 'in_progress', inicio: 0 }], m)).toBeUndefined()
+})
+
+test('df -k: macOS e Linux, em GB', () => {
+  const mac =
+    'Filesystem     1024-blocks      Used Available Capacity iused ifree %iused  Mounted on\n/dev/disk3s5    482009520 392000000  59768832    87% 6.7M 643M 1% /System/Volumes/Data\n'
+  const linux = 'Filesystem     1K-blocks     Used Available Use% Mounted on\n/dev/nvme0n1p2 491134216 98765432 367318016  22% /\n'
+  expect(Math.round(discoLivreGB(mac)!)).toBe(57)
+  expect(Math.round(discoLivreGB(linux)!)).toBe(350)
+  expect(discoLivreGB('df: /nao: No such file or directory')).toBeUndefined()
+})
+
+const medida = (percent: number, rate: { kind: string; percentUsed: number; resetsAt?: string }[] = []) =>
+  ({ context: { percent, tokens: percent * 2000, window: 200000 }, rateLimits: rate, cost: { usd: 6.8 }, changed: ['context'] }) as never
+
+test('session.measure enche a faixa; contexto crítico ganha cartão e um aviso flutuante só', async ($, on) => {
+  const toasts: string[] = []
+  motor(on)
+  on('ui.toast', (_, e) => {
+    toasts.push((e as { text: string }).text)
+    return { value: undefined } as never
+  })
+  on('session.measure', () => ({ changed: ['context'] }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+
+  await $.session.measure(medida(42, [{ kind: 'five_hour', percentUsed: 31 }]))
+  let ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Contexto 42%$/ }))?.text).toBe('Contexto 42%')
+  expect((await ui.find({ type: 'Text', text: /^5h 31%$/ }))?.text).toBe('5h 31%')
+  expect(await ui.find({ type: 'Text', text: /^⚠ / })).toBeUndefined()
+  await ui.unmount()
+  expect(toasts).toEqual([])
+
+  await $.session.measure(medida(93))
+  await $.session.measure(medida(95))
+  ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^⚠ Contexto em 95%/ }))?.text).toBe('⚠ Contexto em 95%')
+  expect((await ui.find({ type: 'Text', text: /^Sugestão:/ }))?.text).toBe('Sugestão: /compact foco no passo "Ler"')
+  await ui.unmount()
+  // um aviso flutuante só, mesmo com duas medidas acima de 80%
+  expect(toasts.length).toBe(1)
+  expect(toasts[0]).toMatch(/^Contexto em 93%/)
+
+  // abaixo de 60% zera; passar de 80% de novo avisa de novo
+  await $.session.measure(medida(30))
+  await $.session.measure(medida(85))
+  expect(toasts.length).toBe(2)
+})
+
+test('a faixa abre o detalhe e o detalhe volta à lista', async ($, on) => {
+  motor(on)
+  on('session.measure', () => ({ changed: ['context'] }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  await $.session.measure(medida(78, [{ kind: 'seven_day', percentUsed: 62 }]))
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  await ui.press({ key: 'saude-abrir' })
+  expect((await ui.find({ type: 'Text', text: 'Saúde da sessão' }))?.text).toBe('Saúde da sessão')
+  expect((await ui.find({ type: 'Text', text: /Custo da sessão/ }))?.text).toBe('Custo da sessão: US$ 6,80 (estimativa, como o /cost)')
+  await ui.press({ key: 'saude-voltar' })
+  expect(await ui.find({ type: 'Text', text: 'Saúde da sessão' })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /^△ Contexto em 78%/ }))?.text).toBe('△ Contexto em 78%')
+  await ui.unmount()
+})
+
+test('terminal: a saúde vira uma linha com o pior aviso', async ($, on) => {
+  motor(on)
+  on('session.measure', () => ({ changed: ['context'] }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call(lista3)
+  await $.session.measure(medida(82))
+  const term = await $.ui.mount({ ...PAINEL, surface: 'terminal' })
+  expect((await term.find({ type: 'Text', text: /Contexto em 82%/ }))?.text).toBe('⚠ Contexto em 82%')
+  await term.unmount()
+})
+
+test('o disco é medido com df no volume de dados e vira aviso abaixo de 60 GB', async ($, on) => {
+  const pedidos: string[][] = []
+  motor(on)
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    pedidos.push(argv)
+    return {
+      value: {
+        exitCode: 0,
+        stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 482009520 392000000 59768832 87% /System/Volumes/Data\n',
+        stderr: '',
+      },
+    } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  expect(pedidos[0]).toEqual(['df', '-k', '/System/Volumes/Data'])
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^● Disco 57 GB$/ }))?.text).toBe('● Disco 57 GB')
+  expect((await ui.find({ type: 'Text', text: /^△ Disco com 57 GB livres/ }))?.text).toBe('△ Disco com 57 GB livres')
+  await ui.unmount()
+})
+
+// ---------------------------------------------------------------- versão à vista
+
+test('rótulo da versão diz qual cópia está carregada', () => {
+  expect(rotuloVersao('0.5.0', '/Users/a/.claude/plugins/cache/claude-lista-fixa/lista-fixa/0.5.0')).toBe('v0.5.0')
+  expect(rotuloVersao('0.5.0', '/Users/a/.claude/dev-mods/b7cb/lista-fixa')).toBe('v0.5.0 · teste')
+  expect(rotuloVersao('0.5.0', '/Users/a/Projects/claude-lista-fixa')).toBe('v0.5.0 · pasta local')
+  expect(rotuloVersao(undefined, '/x')).toBe('')
+})
+
+test('a versão do plugin.json aparece no cabeçalho do painel e no /lista', async ($, on) => {
+  motor(on)
+  on('fs.read', (_, e) =>
+    (e as { path: string }).path.endsWith('/.claude-plugin/plugin.json')
+      ? ({ value: '{"name":"lista-fixa","version":"9.9.9"}' } as never)
+      : ({ throw: new Error('ENOENT') } as never),
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Linha do tempo · v9\.9\.9/ }))?.text).toMatch(/^Linha do tempo · v9\.9\.9/)
+  await ui.unmount()
+  const r = (await $.command.run({ command: 'lista', args: '' } as never)) as { text: string }
+  expect(r.text).toMatch(/lista-fixa v9\.9\.9/)
+})
+
+// Regressão: com a lista concluída, um desenho único tomava o lugar dos três
+// modelos e trocar de modelo parecia não fazer nada.
+test('lista concluída: cada modelo continua com o próprio desenho', async ($, on) => {
+  motor(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  await $.tool.call({ tool: LISTA, done: [1, 2, 3] } as never)
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', recap: 'ok' } as never)
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  // Linha do tempo: resumo e todos os passos
+  expect((await ui.find({ type: 'Text', text: /3 de 3 concluídos/ }))?.text).toBe('3 de 3 concluídos')
+  expect((await ui.find({ type: 'Text', text: /^Construir$/ }))?.text).toBe('Construir')
+  // Foco no agora: resumo e os feitos recolhidos atrás do botão
+  await ui.press({ key: 'atalho-foco' })
+  expect((await ui.find({ type: 'Text', text: /^Foco no agora/ }))?.text).toMatch(/^Foco no agora/)
+  expect((await ui.find({ type: 'Text', text: /3 de 3 concluídos/ }))?.text).toBe('3 de 3 concluídos')
+  expect(await ui.find({ type: 'Text', text: /^Construir$/ })).toBeUndefined()
+  // Compacto: a lista numerada, com "concluída" no cabeçalho
+  await ui.press({ key: 'atalho-compacto' })
+  expect((await ui.find({ type: 'Text', text: /^3 de 3 · concluída$/ }))?.text).toBe('3 de 3 · concluída')
+  expect(await ui.find({ type: 'Text', text: /3 de 3 concluídos/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+// ---------------------------------------------------------------- cockpit (D7)
+
+test('cockpit: o retrato da sessão traduz passos, saúde e espera', () => {
+  const foto = fotoDoCockpit({
+    sessao: 'abc',
+    pasta: '/Users/x/Projects/RavenRS',
+    mod: 'v0.6.0',
+    lista: {
+      passos: [
+        { content: 'Ler', status: 'completed', inicio: 1, fim: 5 },
+        { content: 'Construir', status: 'in_progress', inicio: 5 },
+        { content: 'Testar', status: 'pending' },
+      ],
+      atualizada: 9,
+      comecou: 1,
+      encerrada: false,
+      rodando: false,
+      fundo: true,
+    },
+    saude: { limites: [], contexto: { percent: 72, tokens: 144000, window: 200000 }, custo: 3.5, disco: { livreGB: 58, medidoEm: 2 } },
+    trabalhos: [{ id: 't1', tipo: 'comando', descricao: 'Gate', comando: 'cargo xtask pr', inicio: 6, fim: 8, estado: 'failed', passo: 'Construir' }],
+    agora: 10,
+  })
+  expect(foto.trabalhos[0]).toEqual({ descricao: 'Gate', comando: 'cargo xtask pr', passo: 'Construir', inicio: 6, fim: 8, estado: 'failed' })
+  expect(foto.pasta).toBe('RavenRS')
+  expect(foto.lista.passos.map(p => p.situacao)).toEqual(['feito', 'agora', 'pendente'])
+  expect(foto.lista.espera).toBe('fundo')
+  expect(foto.lista.concluida).toBe(false)
+  expect(foto.saude.contexto).toBe(72)
+  expect(foto.saude.discoGB).toBe(58)
+  // Só o horário mudou: não regrava.
+  const primeiro = textoSeMudou(foto, undefined)
+  expect(primeiro).toBeDefined()
+  expect(textoSeMudou({ ...foto, escrito: 99 }, primeiro?.chave)).toBeUndefined()
+  expect(textoSeMudou({ ...foto, saude: { ...foto.saude, contexto: 80 } }, primeiro?.chave)).toBeDefined()
+})
+
+test('cockpit: cada mudança da lista grava o JSON da sessão em ~/.claude/lista-fixa/cockpit', async ($, on) => {
+  const gravados: { path: string; text: string }[] = []
+  motor(on)
+  on('env.get', () => ({ value: '/Users/teste' }) as never)
+  on('session.id', () => ({ value: 'sessao-1' }) as never)
+  on('session.cwd', () => ({ value: '/Users/teste/Projects/app' }) as never)
+  on('fs.write', (_, e) => {
+    gravados.push(e as { path: string; text: string })
+    return { value: undefined } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  await $.tool.call({ tool: LISTA, advance: true } as never)
+  await new Promise(r => setTimeout(r, 0))
+  expect(gravados.length).toBeGreaterThan(0)
+  const ultimo = gravados[gravados.length - 1]
+  expect(ultimo?.path).toBe('/Users/teste/.claude/lista-fixa/cockpit/sessao-1.json')
+  const foto = JSON.parse(ultimo?.text ?? '{}') as { versao: number; pasta: string; lista: { passos: { situacao: string }[] } }
+  expect(foto.versao).toBe(1)
+  expect(foto.pasta).toBe('app')
+  expect(foto.lista.passos.map(p => p.situacao)).toEqual(['feito', 'agora', 'pendente'])
 })

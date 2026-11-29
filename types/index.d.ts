@@ -45,6 +45,25 @@ export type Trabalho = {
   estado?: string
 }
 
+/** calmo, atenção ou crítico: a cor da faixa e do cartão de aviso */
+export type Nivel = 'calmo' | 'atencao' | 'critico'
+
+/** A saúde da sessão que o painel mostra (docs/decisoes.md, D6). */
+export type Saude = {
+  /** o contexto do último session.measure */
+  contexto?: { percent?: number; tokens?: number; window: number }
+  /** as janelas de uso (five_hour, seven_day, spend_limit) */
+  limites: { kind: string; percentUsed: number; resetsAt?: string }[]
+  /** US$ estimados da sessão, como o /cost */
+  custo?: number
+  /** espaço livre no volume de dados, medido com df */
+  disco?: { livreGB: number; medidoEm: number }
+  /** ms da última medida do motor */
+  medidoEm?: number
+  /** já avisou (toast) que o contexto passou de 80%; zera abaixo de 60% */
+  avisouContexto?: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'lista-fixa': {
@@ -53,6 +72,8 @@ declare module 'claude-code' {
       menuAberto: Shaped<boolean>
       feitosAbertos: Shaped<boolean>
       trabalhos: Shaped<Trabalho[]>
+      saude: Shaped<Saude>
+      saudeAberta: Shaped<boolean>
     }
   }
 }

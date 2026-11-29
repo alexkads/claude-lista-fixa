@@ -1,6 +1,6 @@
 {
   "name": "lista-fixa",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "description": "Lista de atividades num painel fixo à direita, no lugar do cartão do chat",
   "author": { "name": "alexkads" },
   "license": "MIT",
