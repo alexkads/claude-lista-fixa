@@ -63,8 +63,11 @@ O painel do mod não pode desenhar pela GPU. Só aceita os elementos do app, e o
 ## Próximos passos, em ordem
 
 1. **Rodar o [roteiro ao vivo](teste-ao-vivo.md)** da 0.10.0 numa sessão nova (até aqui só foi testado com a cópia de teste).
-2. **As issues que sobraram no RavenRS:** #1122, #1123, #1124, #1151, #1178 e #1179, na ordem do Epic #1165.
-3. **Disco:** os targets dos slots do RavenRS ficam por regra. O do slot-a chegou a 56 GB com os builds de release e wasm, e um `cargo clean --release` ali liberaria parte disso, se o Alex quiser.
+2. **Janela do cockpit cortando embaixo:** as duas partes ficaram em espera, a pedido do Alex.
+   - **Distribuição pela altura**, issue RavenRS#1192. Medir a altura da janela e repartir os blocos: primeiro os mínimos, depois a pista e então os setores. É a que vem primeiro.
+   - **Rolagem do corpo**, rascunho RavenRS#1191 (#1190), branch `claude/cockpit-rolagem`. O `ScrollView` já envolve os 8 layouts, com a barra fixa. Falta fazer passar o `tests/rolagem.rs` (com 20 passos em 400×600, o último setor ainda aparece sem rolar), tirar as linhas `DBG` e subir o app para 0.3.0.
+3. **As issues que sobraram no RavenRS:** #1122, #1123, #1124, #1151, #1178 e #1179, na ordem do Epic #1165.
+4. **Disco:** os targets dos slots do RavenRS ficam por regra. O do slot-a chegou a 56 GB com os builds de release e wasm, e um `cargo clean --release` ali liberaria parte disso, se o Alex quiser.
 
 ## Para retomar numa sessão nova
 
