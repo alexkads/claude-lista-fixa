@@ -78,7 +78,21 @@ cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml
 
 `--demo` mostra uma sessão de exemplo. O mod nunca abre o app sozinho.
 
-- **No Claude Desktop:** o mesmo cockpit roda no painel Browser, servido por `lista-fixa-cockpit --serve 4873`. O cabeçalho do painel do mod tem o link **Cockpit ↗**, que abre `http://localhost:4873` (`?demo` mostra a sessão de exemplo). O link só abre a página: quem precisa estar rodando é o servidor, e o mod não o sobe.
+- **No Claude Desktop:** o mesmo cockpit roda no painel Browser, como WASM estático. Ele faz `fetch` do JSON da sessão a cada segundo, e **não há servidor próprio**: qualquer servidor de arquivos serve a pasta `web/` do build, e um link `web/cockpit` aponta para `~/.claude/lista-fixa/cockpit`.
+  - O cabeçalho do painel do mod tem o link **Cockpit ↗**, que abre `http://localhost:4873/?sessao=<id>`, o cockpit da própria sessão. Sem `?sessao`, a página segue o `atual.json`, que o mod aponta para a última sessão que mudou. `?demo` mostra a sessão de exemplo.
+  - O mod não sobe nem consulta o servidor. No macOS, um LaunchAgent o sobe no login e o reinicia se cair. Com o build em `~/.local/share/lista-fixa-cockpit/web`:
+
+  ```bash
+  ln -s ~/.claude/lista-fixa/cockpit ~/.local/share/lista-fixa-cockpit/web/cockpit
+  ```
+
+  Crie `~/Library/LaunchAgents/com.alexkads.lista-fixa-cockpit.plist` com `ProgramArguments` = `/usr/bin/python3 -m http.server 4873 --bind 127.0.0.1 --directory ~/.local/share/lista-fixa-cockpit/web` (caminhos por extenso), mais `RunAtLoad` e `KeepAlive`. Depois:
+
+  ```bash
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.alexkads.lista-fixa-cockpit.plist
+  ```
+
+  Trocar a versão é só copiar o build novo para `web/`: o servidor estático não precisa reiniciar.
 
 ![Os 8 layouts do cockpit: Cockpit, Linha do tempo, Foco no agora, Compacto, Tempo, Painel de bordo, Checklist e Zen](docs/cockpit-layouts.png)
 
@@ -99,12 +113,13 @@ No app desktop do Claude, aba Code: é lá que existe a ferramenta `update_plan`
 - Lê o contexto, os limites de uso e o custo que o motor entrega depois de cada turno (`session.measure`).
 - **Roda um único processo:** `df -k` no volume de dados, a cada 5 min, para medir o disco livre. Ele só lê e tem tempo limite de 5 s.
 - Lê só a variável `HOME`, para achar a pasta do cockpit. Não acessa rede nem envia dados a lugar nenhum.
-- Mostra no cabeçalho do painel um link para o cockpit web em `http://localhost:4873`. Quem abre a página é o app, quando você clica; o mod não consulta nem sobe o servidor.
+- Mostra no cabeçalho do painel um link para o cockpit web desta sessão (`http://localhost:4873/?sessao=<id>`). Quem abre a página é o app, quando você clica; o mod não consulta nem sobe o servidor.
+- Grava também `~/.claude/lista-fixa/cockpit/atual.json`, só com o id da última sessão que mudou, para o cockpit aberto sem `?sessao`.
 - Não muda permissões nem configurações do Claude.
 
 ## In English
 
-Puts the turn's task list in a pane pinned on the right of the chat in the Claude desktop app, in place of the card the app draws under the last message, so it stays visible between replies and after the turn ends. Done, in-progress and pending steps get ✓, ◐ and ◌. In the desktop app the mod removes `mcp__ccd_turn__update_plan` from the model's tools (a `tool.list` hook), registers `mcp__lista-fixa__lista` with the same fields, and adds a system prompt section saying so; without an `update_plan` call the app draws no card. The cost: the app no longer knows the plan, so it is not shown over Remote Control and plan-based buttons may be missing. `/lista chat` brings the app's list back; `/lista painel` returns to the pane. Under the progress bar a session-health strip shows context fill, usage limits (only on plans with 5-hour or 7-day windows), session cost, free disk and pace; the worst warning gets a card with what to do (context ≥80% suggests `/compact` focused on the current step), and a toast fires once when context crosses 80%. It reads the session's own tool inputs, the tail of background commands' output files and the engine's `session.measure` figures, runs only `df -k` every 5 minutes for the disk, keeps state in the session, writes one JSON file per session to `~/.claude/lista-fixa/cockpit/` for the RavenRS cockpit app (`examples/lista-fixa-cockpit`: a GPU-drawn F1 cockpit window beside Claude, also served to the desktop app's Browser pane by `lista-fixa-cockpit --serve 4873`; the pane header has a "Cockpit ↗" link to `http://localhost:4873`, opened by the app on click), and makes no network calls. Outside the desktop app's Code tab there is no `update_plan`, so nothing is replaced and the pane never opens.
+Puts the turn's task list in a pane pinned on the right of the chat in the Claude desktop app, in place of the card the app draws under the last message, so it stays visible between replies and after the turn ends. Done, in-progress and pending steps get ✓, ◐ and ◌. In the desktop app the mod removes `mcp__ccd_turn__update_plan` from the model's tools (a `tool.list` hook), registers `mcp__lista-fixa__lista` with the same fields, and adds a system prompt section saying so; without an `update_plan` call the app draws no card. The cost: the app no longer knows the plan, so it is not shown over Remote Control and plan-based buttons may be missing. `/lista chat` brings the app's list back; `/lista painel` returns to the pane. Under the progress bar a session-health strip shows context fill, usage limits (only on plans with 5-hour or 7-day windows), session cost, free disk and pace; the worst warning gets a card with what to do (context ≥80% suggests `/compact` focused on the current step), and a toast fires once when context crosses 80%. It reads the session's own tool inputs, the tail of background commands' output files and the engine's `session.measure` figures, runs only `df -k` every 5 minutes for the disk, keeps state in the session, writes one JSON file per session to `~/.claude/lista-fixa/cockpit/` for the RavenRS cockpit app (`examples/lista-fixa-cockpit`: a GPU-drawn F1 cockpit window beside Claude; the same cockpit also runs as static WASM in the desktop app's Browser pane, fetching the session JSON every second from any static file server on `localhost:4873`; the pane header has a "Cockpit ↗" link to this session's cockpit, `?sessao=<id>`, opened by the app on click, and an `atual.json` pointer names the last session that changed), and makes no network calls. Outside the desktop app's Code tab there is no `update_plan`, so nothing is replaced and the pane never opens.
 
 ## Instalar
 

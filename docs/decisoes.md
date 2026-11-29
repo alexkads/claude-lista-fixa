@@ -145,12 +145,20 @@ Se o log não existir ou não puder ser lido, o painel volta ao arquivo da taref
 - **Gravar a cada redesenho:** escrita em disco sem parar. A comparação sem o horário evita isso.
 - **O mod abrir o app:** vira um segundo processo, fora do invariante 11.
 
-### Acréscimo na 0.7.0: o link para o cockpit web
+### Acréscimos na 0.7.0 e na 0.8.0: o cockpit web e o link
 
-O cockpit também roda no painel Browser do Claude Desktop, servido por `lista-fixa-cockpit --serve 4873`. O cabeçalho do painel do mod ganhou o link **Cockpit ↗** (`ENDERECO_COCKPIT` em `hooks/cockpit.ts`), um `Link` ao lado do `⋯` que aparece em todos os modelos.
+O cockpit também roda no painel Browser do Claude Desktop, como **WASM estático**. O cabeçalho do painel do mod tem o link **Cockpit ↗**, um `Link` ao lado do `⋯` em todos os modelos.
 
-- **`localhost`, não `127.0.0.1`.** No app desktop, um `Link` só vira link se o endereço for `https:` ou `http://localhost`. Qualquer outro é desenhado como texto, e o motor avisa. O servidor escuta em `127.0.0.1:4873`, e `localhost` chega nele.
-- **O mod não sobe nem consulta o servidor.** Se ele não estiver rodando, o clique abre uma página que não responde. Subir o servidor pelo mod seria um segundo processo, fora do invariante 11. O caminho previsto é um LaunchAgent fora do mod.
+- **0.7.0:** o link abria `localhost:4873`. Um binário Rust (`servidor.rs`, `--serve`) servia a página e montava um `/sessao.json` a partir da pasta.
+- **0.8.0:** o Alex achou que esse servidor não fazia sentido na arquitetura, e ele saiu. A ponte agora é **estática**: qualquer servidor de arquivos serve o `web/` do build, e um link simbólico `web/cockpit` aponta para esta pasta. O WASM faz `fetch` de `/cockpit/<sessão>.json` a cada segundo.
+- **O link leva a sessão:** `?sessao=<id>` (`enderecoDaSessao` em `hooks/cockpit.ts`), para cada painel abrir o cockpit da própria sessão.
+- **Sem `?sessao`, vale o `atual.json`:** o mod grava `atual.json` (`{"versao":1,"sessao":"<id>"}`) sempre que o retrato da sessão muda, e a página segue a última sessão que mudou.
+- **`localhost`, não `127.0.0.1`.** No app desktop, um `Link` só vira link se o endereço for `https:` ou `http://localhost`. Qualquer outro é desenhado como texto, e o motor avisa.
+- **O mod não sobe nem consulta o servidor.** Isso seria um segundo processo, fora do invariante 11. Um LaunchAgent fora do mod sobe o servidor estático no login.
+
+**O que quebra se alguém desfizer:**
+- **Tirar o `?sessao` do link:** com duas sessões abertas, o painel de uma abre o cockpit da outra.
+- **Parar de gravar o `atual.json`:** a página aberta sem `?sessao` fica sem sessão.
 
 ---
 

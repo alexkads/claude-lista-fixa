@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import { destinoDaSaida, ferramentasNoLugar, rotuloVersao } from './register.js'
-import { ENDERECO_COCKPIT, fotoDoCockpit, textoSeMudou } from './cockpit.js'
+import { ENDERECO_COCKPIT, enderecoDaSessao, fotoDoCockpit, textoSeMudou } from './cockpit.js'
 import { avisos, discoLivreGB, nivelContexto, nivelDisco, nivelLimite, ritmo, textoRitmo } from './saude.js'
 
 const PAINEL = {
@@ -625,15 +625,16 @@ test('a versão do plugin.json aparece no cabeçalho do painel e no /lista', asy
   expect(r.text).toMatch(/lista-fixa v9\.9\.9/)
 })
 
-test('o cabeçalho do painel tem o link que abre o cockpit web, em todo modelo', async ($, on) => {
+test('o cabeçalho do painel tem o link que abre o cockpit web desta sessão, em todo modelo', async ($, on) => {
   motor(on)
+  on('session.id', () => ({ value: 'sessão 1' }) as never)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
   for (const atalho of ['1', '2', '3']) {
     const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
     await ui.press({ key: `atalho-${['linha', 'foco', 'compacto'][Number(atalho) - 1]}` } as never).catch(() => undefined)
     const link = (await ui.find({ type: 'Link' })) as { props?: { href?: string; label?: string } } | undefined
-    expect(link?.props?.href).toBe(ENDERECO_COCKPIT)
+    expect(link?.props?.href).toBe(`${ENDERECO_COCKPIT}/?sessao=sess%C3%A3o%201`)
     expect(link?.props?.label).toBe('Cockpit ↗')
     await ui.unmount()
   }
@@ -716,10 +717,19 @@ test('cockpit: cada mudança da lista grava o JSON da sessão em ~/.claude/lista
   await $.tool.call({ tool: LISTA, advance: true } as never)
   await new Promise(r => setTimeout(r, 0))
   expect(gravados.length).toBeGreaterThan(0)
-  const ultimo = gravados[gravados.length - 1]
+  const ultimo = gravados.filter(g => g.path.endsWith('/sessao-1.json')).pop()
   expect(ultimo?.path).toBe('/Users/teste/.claude/lista-fixa/cockpit/sessao-1.json')
   const foto = JSON.parse(ultimo?.text ?? '{}') as { versao: number; pasta: string; lista: { passos: { situacao: string }[] } }
   expect(foto.versao).toBe(1)
   expect(foto.pasta).toBe('app')
   expect(foto.lista.passos.map(p => p.situacao)).toEqual(['feito', 'agora', 'pendente'])
+  // O atual.json aponta esta sessão, para o cockpit web aberto sem ?sessao.
+  const atual = gravados.filter(g => g.path.endsWith('/atual.json')).pop()
+  expect(atual?.path).toBe('/Users/teste/.claude/lista-fixa/cockpit/atual.json')
+  expect(JSON.parse(atual?.text ?? '{}')).toEqual({ versao: 1, sessao: 'sessao-1' })
+})
+
+test('cockpit: sem id da sessão, o link abre o cockpit sem ?sessao', () => {
+  expect(enderecoDaSessao(undefined)).toBe(ENDERECO_COCKPIT)
+  expect(enderecoDaSessao('abc')).toBe(`${ENDERECO_COCKPIT}/?sessao=abc`)
 })
