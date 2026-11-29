@@ -26,6 +26,12 @@ Em todos os modelos: quando o turno acabou com um passo em andamento, o painel d
 
 **O que roda em segundo plano** aparece dentro do cartão do passo atual: a descrição do `Bash` ou do `Monitor`, há quanto tempo roda, o comando (`$ …`), as três últimas linhas da saída (sem cores e com a barra de progresso só no estado mais recente) e há quanto tempo a saída mexeu. A cada 10 s o painel relê o fim do arquivo de saída. Quando chega a notificação de fim, o trabalho fica marcado como **terminou**, **falhou** ou **foi parado**. No modelo Compacto, no terminal e no painel minimizado sai uma linha só.
 
+Quando o comando manda a saída para outro lugar, o cartão diz isso em vez de parecer travado:
+
+- **`> arquivo.log`** (ou `>>`, `&>`): o painel lê o fim desse log, e o rodapé diz `log arquivo.log atualizado há N min`. Um caminho relativo vale depois de um `cd /caminho/absoluto &&` no início do comando.
+- **`| tail`, `| sort` ou `| wc`**: esses programas só escrevem quando o comando acaba. O rodapé diz `saída retida pelo | tail até o comando acabar`, e as linhas de comandos anteriores da cadeia não aparecem como se fossem dele. `| tail -f` repassa na hora e não conta.
+- **`> /dev/null`**: `saída descartada em /dev/null`.
+
 O painel não recebe clique com o botão direito do mouse: o app desktop não entrega esse evento a um mod. Por isso o menu abre no **⋯**.
 
 ## Onde funciona
