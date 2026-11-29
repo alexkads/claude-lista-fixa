@@ -4,7 +4,7 @@
 
 ## Pronto e em uso
 
-- **lista-fixa 0.9.0:** o botão **Cockpit ↗** abre o app nativo **Lista Fixa Cockpit** na sessão do painel (D8), e o cockpit no navegador ficou no menu `⋯`. Antes, a **0.8.0**: o link **Cockpit ↗** no cabeçalho do painel abre o cockpit web da própria sessão (`?sessao=<id>`), e o mod grava o `atual.json`. O cockpit web é WASM estático, sem servidor próprio (D7). A **0.7.0** trouxe o primeiro link, e a **0.6.0** (PR #10) trouxe:
+- **lista-fixa 0.10.0:** o cockpit acompanha a sessão que está na tela do app desktop (`atual.json` gravado no `session.attach` e no clique). Antes, a **0.9.0:** o botão **Cockpit ↗** abre o app nativo **Lista Fixa Cockpit** na sessão do painel (D8), e o cockpit no navegador ficou no menu `⋯`. Antes, a **0.8.0**: o link **Cockpit ↗** no cabeçalho do painel abre o cockpit web da própria sessão (`?sessao=<id>`), e o mod grava o `atual.json`. O cockpit web é WASM estático, sem servidor próprio (D7). A **0.7.0** trouxe o primeiro link, e a **0.6.0** (PR #10) trouxe:
   - a saúde da sessão no painel (D6);
   - a versão no cabeçalho;
   - cada modelo com o próprio desenho quando a lista está concluída;
@@ -62,7 +62,7 @@ O painel do mod não pode desenhar pela GPU. Só aceita os elementos do app, e o
 
 ## Próximos passos, em ordem
 
-1. **Rodar o [roteiro ao vivo](teste-ao-vivo.md)** da 0.9.0 numa sessão nova (até aqui só foi testado com a cópia de teste).
+1. **Rodar o [roteiro ao vivo](teste-ao-vivo.md)** da 0.10.0 numa sessão nova (até aqui só foi testado com a cópia de teste).
 2. **As issues que sobraram no RavenRS:** #1122, #1123, #1124, #1151, #1178 e #1179, na ordem do Epic #1165.
 3. **Disco:** os targets dos slots do RavenRS ficam por regra. O do slot-a chegou a 56 GB com os builds de release e wasm, e um `cargo clean --release` ali liberaria parte disso, se o Alex quiser.
 

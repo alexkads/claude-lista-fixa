@@ -65,7 +65,8 @@ Para confirmar quem respondeu: o app responde a um `advance` com o número do pa
 - [ ] Avançar um passo na sessão muda o cockpit em menos de 1 s, e o carro passa para o setor seguinte.
 - [ ] As teclas 1 a 8 trocam o layout, e o layout escolhido volta ao reabrir a janela.
 - [ ] Ao sair da sessão (`/exit`), o arquivo fica com `"encerrada": true`, e o cockpit passa para outra sessão viva, se houver.
-- [ ] Com **Lista Fixa Cockpit.app** instalado, o botão **Cockpit ↗** do cabeçalho (ou a tecla `c`) abre a janela nativa nesta sessão em cada modelo (1, 2 e 3). Um segundo clique só a traz para a frente.
+- [ ] Com **Lista Fixa Cockpit.app** instalado, o botão **Cockpit ↗** do cabeçalho (ou a tecla `c`) abre a janela nativa nesta sessão em cada modelo (1, 2 e 3). Com a janela já aberta em outra sessão, o clique a traz para a frente **e troca** para esta.
 - [ ] Sem o app instalado, o clique mostra o aviso com o `install.cmd` e o "Cockpit no navegador".
 - [ ] No menu `⋯`, **Cockpit no navegador ↗** abre `http://localhost:4873/?sessao=<id>` com esta sessão, mesmo com outra sessão mais recente aberta.
-- [ ] `~/.claude/lista-fixa/cockpit/atual.json` aponta para a sessão que mudou por último, e `http://localhost:4873/` sem `?sessao` mostra essa sessão.
+- [ ] Trocar de sessão no app desktop faz a janela do cockpit mostrar, em até 2 s, a sessão que ficou na tela. `atual.json` aponta para ela, e `http://localhost:4873/` sem `?sessao` acompanha.
+- [ ] Uma sessão trabalhando em segundo plano não tira o cockpit da sessão que está na tela.
