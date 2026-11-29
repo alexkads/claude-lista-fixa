@@ -55,17 +55,16 @@ O painel do mod não pode desenhar pela GPU. Só aceita os elementos do app, e o
   ~/.local/share/lista-fixa-cockpit/lista-fixa-cockpit-serve --serve 4873 --web ~/.local/share/lista-fixa-cockpit/web
   ```
 
-  Ele não sobe sozinho depois de reiniciar o Mac.
+  Ele sobe no login pelo LaunchAgent `com.alexkads.lista-fixa-cockpit` (em `~/Library/LaunchAgents`), que o reinicia se cair. Para trocar a versão: instale os arquivos e rode `launchctl kickstart -k gui/$(id -u)/com.alexkads.lista-fixa-cockpit`. Não suba o servidor à mão, porque o launchd já está com a porta.
 - **Janela nativa:** no checkout do RavenRS, `cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml` (`--demo` mostra a sessão de exemplo).
-  O build em uso foi feito do master em 29/11 (`e0804fe23`), e o log fica em `serve.log` na mesma pasta. Com `?demo` na URL aparece a sessão de exemplo.
+  O build em uso foi feito do master em 29/11 (`f1fa4f0e4`, já responsivo), e o log fica em `serve.log` na mesma pasta. Com `?demo` na URL aparece a sessão de exemplo.
 - **Desenhos:** Claude Design, projeto *lista-fixa · cockpit no RavenRS* (https://claude.ai/artifact/FvQsWnf6YLte8RtiwVu7T3), com as 8 telas da versão final, tiradas de `?demo` em 29/11.
 
 ## Próximos passos, em ordem
 
 1. **Rodar o [roteiro ao vivo](teste-ao-vivo.md)** da 0.7.0 numa sessão nova (até aqui só foi testado com a cópia de teste).
-2. **Subir o servidor do cockpit no login** (LaunchAgent), se o Alex quiser.
-3. **As issues que sobraram no RavenRS:** #1122, #1123, #1124 e #1151, na ordem do Epic #1165.
-4. **Disco:** os targets dos slots do RavenRS ficam por regra. O do slot-a chegou a 56 GB com os builds de release e wasm, e um `cargo clean --release` ali liberaria parte disso, se o Alex quiser.
+2. **As issues que sobraram no RavenRS:** #1122, #1123, #1124, #1151, #1178 e #1179, na ordem do Epic #1165.
+3. **Disco:** os targets dos slots do RavenRS ficam por regra. O do slot-a chegou a 56 GB com os builds de release e wasm, e um `cargo clean --release` ali liberaria parte disso, se o Alex quiser.
 
 ## Para retomar numa sessão nova
 

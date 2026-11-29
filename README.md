@@ -79,6 +79,17 @@ cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml
 `--demo` mostra uma sessão de exemplo. O mod nunca abre o app sozinho.
 
 - **No Claude Desktop:** o mesmo cockpit roda no painel Browser, servido por `lista-fixa-cockpit --serve 4873`. O cabeçalho do painel do mod tem o link **Cockpit ↗**, que abre `http://localhost:4873` (`?demo` mostra a sessão de exemplo). O link só abre a página: quem precisa estar rodando é o servidor, e o mod não o sobe.
+- **Subir o servidor no login (macOS):** um LaunchAgent cuida disso e o reinicia se cair. Com o binário e a página em `~/.local/share/lista-fixa-cockpit` (`lista-fixa-cockpit-serve` e `web/`), crie `~/Library/LaunchAgents/com.alexkads.lista-fixa-cockpit.plist` com `ProgramArguments` = o binário, `--serve`, `4873`, `--web` e a pasta `web`, e com `RunAtLoad` e `KeepAlive` ligados. Depois:
+
+  ```bash
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.alexkads.lista-fixa-cockpit.plist
+  ```
+
+  Para trocar a versão, instale os arquivos novos e reinicie com:
+
+  ```bash
+  launchctl kickstart -k gui/$(id -u)/com.alexkads.lista-fixa-cockpit
+  ```
 
 ![Os 8 layouts do cockpit: Cockpit, Linha do tempo, Foco no agora, Compacto, Tempo, Painel de bordo, Checklist e Zen](docs/cockpit-layouts.png)
 
