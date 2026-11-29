@@ -1,6 +1,6 @@
 # lista-fixa: regras para quem mexer
 
-Mod do Claude Code (hooks em `hooks/register.tsx`, testes em `hooks/lista.test.tsx`). O porquê de cada escolha está em [docs/decisoes.md](docs/decisoes.md). Leia a decisão antes de mudar o ponto que ela cobre.
+Mod do Claude Code (hooks em `hooks/register.tsx`, testes em `hooks/lista.test.tsx`). O porquê de cada escolha está em [docs/decisoes.md](docs/decisoes.md). Leia a decisão antes de mudar o ponto que ela cobre. O estado do trabalho em andamento (cockpit no RavenRS, PRs em espera, próximos passos) está em [docs/onde-paramos.md](docs/onde-paramos.md).
 
 ## Invariantes: não quebre
 
