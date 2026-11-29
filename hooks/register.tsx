@@ -16,7 +16,7 @@ import {
   textoRitmo,
 } from './saude.js'
 import type { Aviso, Ritmo } from './saude.js'
-import { fotoDoCockpit, pastaDoCockpit, textoSeMudou } from './cockpit.js'
+import { ENDERECO_COCKPIT, fotoDoCockpit, pastaDoCockpit, textoSeMudou } from './cockpit.js'
 
 const PAINEL = 'lista-fixa'
 const TITULO = 'Atividades'
@@ -764,7 +764,7 @@ export const register: Register = on => {
             ? compacto(ui, d)
             : linha(ui, d, $)
 
-    const { Button } = ui
+    const { Button, Link } = ui
     return (
       <Box flexDirection="column">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" paddingX={1}>
@@ -772,7 +772,12 @@ export const register: Register = on => {
             {NOME[m]}
             {rotulo ? ` · ${rotulo}` : ''}
           </Text>
-          <Button key="menu" hotkey="m" plain dimColor label="⋯" onPress={() => update($, menuAberto, x => !x)} />
+          <Box flexDirection="row" alignItems="center" gap={1}>
+            <Text size="caption">
+              <Link href={ENDERECO_COCKPIT} label="Cockpit ↗" />
+            </Text>
+            <Button key="menu" hotkey="m" plain dimColor label="⋯" onPress={() => update($, menuAberto, x => !x)} />
+          </Box>
         </Box>
         {MODELOS.map((x, i) => (
           <Box display="none">

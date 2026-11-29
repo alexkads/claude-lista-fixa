@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import { destinoDaSaida, ferramentasNoLugar, rotuloVersao } from './register.js'
-import { fotoDoCockpit, textoSeMudou } from './cockpit.js'
+import { ENDERECO_COCKPIT, fotoDoCockpit, textoSeMudou } from './cockpit.js'
 import { avisos, discoLivreGB, nivelContexto, nivelDisco, nivelLimite, ritmo, textoRitmo } from './saude.js'
 
 const PAINEL = {
@@ -623,6 +623,20 @@ test('a versão do plugin.json aparece no cabeçalho do painel e no /lista', asy
   await ui.unmount()
   const r = (await $.command.run({ command: 'lista', args: '' } as never)) as { text: string }
   expect(r.text).toMatch(/lista-fixa v9\.9\.9/)
+})
+
+test('o cabeçalho do painel tem o link que abre o cockpit web, em todo modelo', async ($, on) => {
+  motor(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  for (const atalho of ['1', '2', '3']) {
+    const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+    await ui.press({ key: `atalho-${['linha', 'foco', 'compacto'][Number(atalho) - 1]}` } as never).catch(() => undefined)
+    const link = (await ui.find({ type: 'Link' })) as { props?: { href?: string; label?: string } } | undefined
+    expect(link?.props?.href).toBe(ENDERECO_COCKPIT)
+    expect(link?.props?.label).toBe('Cockpit ↗')
+    await ui.unmount()
+  }
 })
 
 // Regressão: com a lista concluída, um desenho único tomava o lugar dos três

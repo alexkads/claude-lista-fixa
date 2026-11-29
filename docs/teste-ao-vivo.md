@@ -65,3 +65,4 @@ Para confirmar quem respondeu: o app responde a um `advance` com o número do pa
 - [ ] Avançar um passo na sessão muda o cockpit em menos de 1 s, e o carro passa para o setor seguinte.
 - [ ] As teclas 1 a 8 trocam o layout, e o layout escolhido volta ao reabrir a janela.
 - [ ] Ao sair da sessão (`/exit`), o arquivo fica com `"encerrada": true`, e o cockpit passa para outra sessão viva, se houver.
+- [ ] Com o servidor rodando (`lista-fixa-cockpit --serve 4873`), o cabeçalho do painel mostra **Cockpit ↗** em cada modelo (1, 2 e 3). Um clique abre `http://localhost:4873` com esta sessão.

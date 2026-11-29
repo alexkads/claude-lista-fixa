@@ -6,6 +6,13 @@ import type { Lista, Saude, Trabalho } from '../types'
 
 export const VERSAO_COCKPIT = 1
 
+/**
+ * Onde o servidor do cockpit web (`lista-fixa-cockpit --serve 4873`) responde. `localhost` e não
+ * 127.0.0.1: no app desktop só `https:` ou `http://localhost` viram link. O painel só
+ * mostra o link: quem abre é o app, e o mod não sobe nem consulta o servidor (invariante 11).
+ */
+export const ENDERECO_COCKPIT = 'http://localhost:4873'
+
 export type FotoPasso = {
   titulo: string
   situacao: 'feito' | 'agora' | 'pendente'

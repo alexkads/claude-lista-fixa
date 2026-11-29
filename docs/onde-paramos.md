@@ -4,7 +4,7 @@
 
 ## Pronto e em uso
 
-- **lista-fixa 0.6.0** está no `main` (PR #10) e instalado (`lista-fixa@claude-lista-fixa`, ligado). Traz:
+- **lista-fixa 0.7.0** traz o link **Cockpit ↗** no cabeçalho do painel, que abre `http://localhost:4873`. Antes dela, a **0.6.0** (PR #10) trouxe:
   - a saúde da sessão no painel (D6);
   - a versão no cabeçalho;
   - cada modelo com o próprio desenho quando a lista está concluída;
@@ -62,7 +62,7 @@ O painel do mod não pode desenhar pela GPU. Só aceita os elementos do app, e o
 
 ## Próximos passos, em ordem
 
-1. **Rodar o [roteiro ao vivo](teste-ao-vivo.md)** da 0.6.0 numa sessão nova (até aqui só foi testado com a cópia de teste).
+1. **Rodar o [roteiro ao vivo](teste-ao-vivo.md)** da 0.7.0 numa sessão nova (até aqui só foi testado com a cópia de teste).
 2. **Subir o servidor do cockpit no login** (LaunchAgent), se o Alex quiser.
 3. **As issues que sobraram no RavenRS:** #1122, #1123, #1124 e #1151, na ordem do Epic #1165.
 4. **Disco:** os targets dos slots do RavenRS ficam por regra. O do slot-a chegou a 56 GB com os builds de release e wasm, e um `cargo clean --release` ali liberaria parte disso, se o Alex quiser.
