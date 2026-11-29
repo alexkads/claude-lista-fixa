@@ -16,7 +16,7 @@ import {
   textoRitmo,
 } from './saude.js'
 import type { Aviso, Ritmo } from './saude.js'
-import { ENDERECO_COCKPIT, fotoDoCockpit, pastaDoCockpit, textoSeMudou } from './cockpit.js'
+import { ARQUIVO_ATUAL, enderecoDaSessao, fotoDoCockpit, pastaDoCockpit, textoAtual, textoSeMudou } from './cockpit.js'
 
 const PAINEL = 'lista-fixa'
 const TITULO = 'Atividades'
@@ -39,6 +39,7 @@ let rotulo = ''
 // 🔑 A janela do cockpit (app RavenRS) lê um JSON por sessão; o mod só o
 // escreve, e só quando algo mudou (docs/decisoes.md, D7).
 let arquivoCockpit: string | undefined
+let atualCockpit: string | undefined
 let chaveCockpit: string | undefined
 async function gravarCockpit($: EngineInterface, encerrada = false) {
   try {
@@ -46,6 +47,7 @@ async function gravarCockpit($: EngineInterface, encerrada = false) {
       const home = await $.env.get('HOME')
       if (!home) return
       arquivoCockpit = `${pastaDoCockpit(home)}/${await $.session.id()}.json`
+      atualCockpit = `${pastaDoCockpit(home)}/${ARQUIVO_ATUAL}`
     }
     const [l, s, ts, pasta] = await Promise.all([read($, lista), read($, saude), read($, trabalhos), $.session.cwd()])
     if (l.passos.length === 0 && !encerrada) return
@@ -63,6 +65,8 @@ async function gravarCockpit($: EngineInterface, encerrada = false) {
     if (novo === undefined) return
     await $.fs.write(arquivoCockpit, novo.texto)
     chaveCockpit = novo.chave
+    // O cockpit web aberto sem ?sessao segue a última sessão que mudou.
+    if (atualCockpit) await $.fs.write(atualCockpit, textoAtual(foto.sessao))
   } catch {
     // Sem HOME, sem disco ou sem permissão: o cockpit fica sem dados, o painel segue.
   }
@@ -765,6 +769,7 @@ export const register: Register = on => {
             : linha(ui, d, $)
 
     const { Button, Link } = ui
+    const idSessao = await $.session.id().catch(() => undefined)
     return (
       <Box flexDirection="column">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" paddingX={1}>
@@ -774,7 +779,7 @@ export const register: Register = on => {
           </Text>
           <Box flexDirection="row" alignItems="center" gap={1}>
             <Text size="caption">
-              <Link href={ENDERECO_COCKPIT} label="Cockpit ↗" />
+              <Link href={enderecoDaSessao(idSessao)} label="Cockpit ↗" />
             </Text>
             <Button key="menu" hotkey="m" plain dimColor label="⋯" onPress={() => update($, menuAberto, x => !x)} />
           </Box>

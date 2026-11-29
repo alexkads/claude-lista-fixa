@@ -13,6 +13,20 @@ export const VERSAO_COCKPIT = 1
  */
 export const ENDERECO_COCKPIT = 'http://localhost:4873'
 
+/**
+ * O cockpit web é estático: um servidor de arquivos qualquer serve a página e, em `/cockpit/`,
+ * esta pasta. O WASM lê `/cockpit/<sessão>.json`; sem `?sessao`, lê antes o `atual.json`, que
+ * aponta a última sessão que mudou.
+ */
+export const ARQUIVO_ATUAL = 'atual.json'
+
+/** O conteúdo do `atual.json`: só a versão e o id da sessão. */
+export const textoAtual = (sessao: string) => JSON.stringify({ versao: VERSAO_COCKPIT, sessao })
+
+/** O link do painel, que abre o cockpit desta sessão e não o da última que mudou. */
+export const enderecoDaSessao = (sessao: string | undefined) =>
+  sessao ? `${ENDERECO_COCKPIT}/?sessao=${encodeURIComponent(sessao)}` : ENDERECO_COCKPIT
+
 export type FotoPasso = {
   titulo: string
   situacao: 'feito' | 'agora' | 'pendente'

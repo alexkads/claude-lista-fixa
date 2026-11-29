@@ -23,7 +23,7 @@ Mod do Claude Code (hooks em `hooks/register.tsx`, testes em `hooks/lista.test.t
     - as faixas (60/80 no contexto, 80/95 nos limites, 60/30 GB no disco) estão em `hooks/saude.tsx` e nos testes: mude os dois juntos.
 11. **O único processo que o mod roda é `df -k`**, só leitura, com tempo limite. Qualquer outro processo é decisão nova: registre em `docs/decisoes.md` e no README.
 12. **O modelo escolhido vale em todos os estados**, inclusive com a lista concluída: cada modelo desenha a própria versão concluída (`resumoConcluida` mais o corpo do modelo). Um desenho único para a lista concluída faz a troca de modelo parecer quebrada. O teste "lista concluída: cada modelo continua com o próprio desenho" prende isso.
-13. **O cockpit (D7) só recebe um arquivo.** O mod grava `~/.claude/lista-fixa/cockpit/<sessão>.json` quando algo muda e nunca abre o app. Mudou a forma do JSON? Suba `VERSAO_COCKPIT` em `hooks/cockpit.ts` e a `VERSAO` do app no RavenRS juntas.
+13. **O cockpit (D7) só recebe um arquivo.** O mod grava `~/.claude/lista-fixa/cockpit/<sessão>.json` quando algo muda, mais o `atual.json` com o id da sessão, e nunca abre o app nem o servidor. O link **Cockpit ↗** leva `?sessao=<id>`. Mudou a forma do JSON? Suba `VERSAO_COCKPIT` em `hooks/cockpit.ts` e a `VERSAO` do app no RavenRS juntas.
 
 ## Antes de abrir um PR
 
