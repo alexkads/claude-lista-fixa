@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { destinoDaSaida } from './register.js'
+import { destinoDaSaida, ferramentasNoLugar } from './register.js'
 
 const PAINEL = {
   plugin: 'lista-fixa',
@@ -35,6 +35,7 @@ const motor = (on: Parameters<TestBody>[1], store: Record<string, unknown> = {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.call', () => ({ result: {} }))
   on('clock.every', () => ({ value: undefined }))
+  on('ui.invalidate', () => ({ value: undefined }) as never)
   return { abertos, store }
 }
 
@@ -358,4 +359,55 @@ test('saída retida por | tail: o cartão avisa em vez de parecer travado', asyn
   const term = await $.ui.mount({ ...PAINEL, surface: 'terminal' })
   expect((await term.find({ type: 'Text', text: /Roda o cargo xtask pr/ }))?.text).not.toMatch(/files changed/)
   await term.unmount()
+})
+
+const LISTA = 'mcp__lista-fixa__lista'
+const ferramenta = (name: string) => ({ name, description: name, mcp: name.startsWith('mcp__') })
+const nomes = (r: unknown) => ((r as { value: { name: string }[] }).value ?? []).map(t => t.name).sort()
+
+test('no app, a ferramenta do mod toma o lugar do update_plan; no terminal nada muda', () => {
+  const app = [ferramenta('Bash'), ferramenta(PLANO), ferramenta(LISTA)]
+  expect(nomes({ value: ferramentasNoLugar(app, 'painel') })).toEqual(['Bash', LISTA])
+  expect(nomes({ value: ferramentasNoLugar(app, 'chat') })).toEqual(['Bash', PLANO])
+  // terminal e VS Code: sem update_plan, a ferramenta do mod também sai
+  expect(nomes({ value: ferramentasNoLugar([ferramenta('Bash'), ferramenta(LISTA)], 'painel') })).toEqual(['Bash'])
+})
+
+test('/lista chat devolve a lista ao app e a escolha fica guardada', async ($, on) => {
+  const { store } = motor(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const r = (await $.command.run({ command: 'lista', args: 'chat' } as never)) as { text: string }
+  expect(r.text).toMatch(/volta ao chat/)
+  expect(store.lugar).toBe('chat')
+  const r2 = (await $.command.run({ command: 'lista', args: 'painel' } as never)) as { text: string }
+  expect(r2.text).toMatch(/só no painel/)
+  expect(store.lugar).toBe('painel')
+})
+
+test('a ferramenta do mod enche o painel e responde como o update_plan', async ($, on) => {
+  motor(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const r1 = await $.tool.call({ ...(lista3 as object), tool: LISTA } as never)
+  expect((r1 as { result: unknown }).result).toBe('Plan shown (3 steps) in the fixed panel beside the chat.')
+  const r2 = await $.tool.call({ tool: LISTA, advance: true } as never)
+  expect((r2 as { result: unknown }).result).toBe('Plan updated: step 2 of 3 is in progress.')
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Construir$/ }))?.text).toBe('Construir')
+  await ui.unmount()
+})
+
+test('o prompt ganha a instrução só quando o update_plan saiu', async ($, on) => {
+  motor(on)
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'oi', scope: 'shared' }] }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const compor = (tools: string[]) =>
+    $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: ['desktop'], tools, outputStyle: null, traits: [] } as never) as Promise<{
+      sections: { id: string; text: string }[]
+    }>
+
+  const com = await compor(['Bash', LISTA])
+  expect(com.sections.map(x => x.id)).toEqual(['intro', 'lista-fixa:lista'])
+  expect(com.sections[1]!.text).toMatch(/mcp__lista-fixa__lista/)
+  expect((await compor(['Bash', PLANO])).sections.map(x => x.id)).toEqual(['intro'])
 })

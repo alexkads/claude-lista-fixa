@@ -1,6 +1,6 @@
 # lista-fixa
 
-Mod do Claude Code que mantém a lista de atividades do turno num painel fixo à direita da conversa, no app desktop do Claude. É a mesma lista que a ferramenta `update_plan` desenha embaixo da última mensagem, mas ela não encolhe quando o turno termina: o painel sempre mostra a última lista enviada.
+Mod do Claude Code que põe a lista de atividades do turno num painel fixo à direita da conversa, no app desktop do Claude, **no lugar** do cartão que o app desenha embaixo da última mensagem. O painel não encolhe quando o turno termina: ele sempre mostra a última lista enviada.
 
 - Anel de progresso animado no topo; passo atual em destaque com um anel girando
 - ✓ feito · ◐ em andamento · ◌ pendente (ícones em SVG animado no app; símbolos de texto no terminal)
@@ -8,7 +8,23 @@ Mod do Claude Code que mantém a lista de atividades do turno num painel fixo à
 - Abre no primeiro `update_plan` e reabre a cada novo; `/lista` também abre o painel
 - Minimizado, mostra só o placar e o passo atual
 
-Como funciona: um hook `tool.call` em `mcp__ccd_turn__update_plan` reproduz `items`, `advance`, `done` e `start` no estado da sessão, e o `mcp__ccd_turn__wrap_up` dá baixa em todos os passos.
+Como funciona: o Claude manda a lista pela ferramenta do mod, `mcp__lista-fixa__lista`, com os mesmos campos do `update_plan` do app (`items`, `scope`, `advance`, `done`, `start`). O mod reproduz a lista no estado da sessão, e o `mcp__ccd_turn__wrap_up` dá baixa em todos os passos.
+
+## A lista sai do chat
+
+O app desenha o cartão da lista a partir da própria chamada do `update_plan`: esconder a linha da ferramenta ou barrar a chamada não tira o cartão. Por isso o mod troca a ferramenta:
+
+- um hook `tool.list` tira o `mcp__ccd_turn__update_plan` das ferramentas que o Claude vê, só onde ele existe (o app desktop);
+- o mod registra `mcp__lista-fixa__lista` no lugar, com a mesma forma;
+- um hook `prompt.compose` acrescenta ao prompt de sistema uma seção dizendo que, onde as instruções do app falam em `update_plan`, vale a ferramenta do mod.
+
+Sem a chamada ao `update_plan`, o app não desenha cartão, e o painel fica sendo o único lugar da lista.
+
+**O que se perde com isso:** o app não fica sabendo do plano. A lista não aparece no celular pelo Remote Control, e os botões que o app libera a partir do plano no quadro final (commit, PR) podem não aparecer.
+
+**Para voltar ao jeito do app:** `/lista chat`. O `update_plan` volta e o cartão reaparece no chat, com o painel espelhando a lista como antes. `/lista painel` volta para o painel. A escolha fica guardada entre sessões e vale a partir do turno seguinte.
+
+Numa conversa que já usou o `update_plan`, a troca vale a partir do turno seguinte ao carregamento do mod: a ferramenta antiga sai e a nova aparece. Se alguma falhar, as ferramentas da sessão voltam ao normal.
 
 ## Modelos do painel
 
@@ -20,7 +36,7 @@ O botão **⋯** no topo do painel abre um menu flutuante para escolher o modelo
 | **Foco no agora** | Cartão grande com o anel de progresso e o passo atual; "A seguir" com os pendentes; feitos recolhíveis. |
 | **Compacto** | Barra com um segmento por passo e lista numerada, densa, para planos longos. |
 
-Atalhos com o painel focado: `1`, `2`, `3` trocam o modelo e `m` abre o menu. Também dá para trocar com `/lista linha`, `/lista foco` ou `/lista compacto`.
+Atalhos com o painel focado: `1`, `2`, `3` trocam o modelo e `m` abre o menu. Também dá para trocar com `/lista linha`, `/lista foco` ou `/lista compacto`. `/lista chat` e `/lista painel` dizem onde a lista fica (veja acima).
 
 Em todos os modelos: quando o turno acabou com um passo em andamento, o painel diz **quem espera**: **Parada há N min / Aguardando sua resposta** só depois de um `AskUserQuestion`; **Em segundo plano** quando o turno abriu um `Monitor` ou um `Bash` com `run_in_background` (não é preciso responder); **Turno encerrado / Sem pergunta pendente** nos demais casos, **Concluída** com o tempo total depois do `wrap_up`, e uma versão curta quando o painel está minimizado.
 
@@ -40,14 +56,16 @@ No app desktop do Claude, aba Code: é lá que existe a ferramenta `update_plan`
 
 ## O que o mod faz e não faz
 
-- Lê apenas as entradas das ferramentas `update_plan` e `wrap_up` da própria sessão.
-- Guarda a lista só no estado da sessão do Claude Code (`$.state`); nada vai para disco fora disso.
-- Não acessa rede, arquivos, processos nem variáveis de ambiente; não envia dados a lugar nenhum.
+- Lê as entradas das ferramentas `update_plan`, `wrap_up`, `Bash`, `Monitor`, `TaskStop` e `AskUserQuestion` da própria sessão.
+- **Muda como o Claude trabalha num ponto:** no app desktop, tira o `update_plan` do alcance do Claude e oferece a ferramenta do mod no lugar, com uma seção no prompt de sistema dizendo isso. `/lista chat` desfaz.
+- Guarda a lista no estado da sessão (`$.state`) e, entre sessões (`$.store`), só o modelo do painel e onde a lista fica.
+- Lê o fim (4 KB) dos arquivos de saída dos comandos em segundo plano, e o log para onde um comando redirecionou a saída. Não escreve arquivos.
+- Não acessa rede, processos nem variáveis de ambiente; não envia dados a lugar nenhum.
 - Não muda permissões nem configurações do Claude.
 
 ## In English
 
-Keeps the turn's task list (the one the `update_plan` tool draws under the last message in the Claude desktop app) pinned in a pane on the right of the chat, so it stays visible between replies and after the turn ends. Done, in-progress and pending steps get ✓, ◐ and ◌. It only reads the `update_plan` and `wrap_up` tool inputs of its own session, keeps the list in session state, and makes no network, file or process calls. Outside the desktop app's Code tab there is no `update_plan`, so the pane never opens.
+Puts the turn's task list in a pane pinned on the right of the chat in the Claude desktop app, in place of the card the app draws under the last message, so it stays visible between replies and after the turn ends. Done, in-progress and pending steps get ✓, ◐ and ◌. In the desktop app the mod removes `mcp__ccd_turn__update_plan` from the model's tools (a `tool.list` hook), registers `mcp__lista-fixa__lista` with the same fields, and adds a system prompt section saying so; without an `update_plan` call the app draws no card. The cost: the app no longer knows the plan, so it is not shown over Remote Control and plan-based buttons may be missing. `/lista chat` brings the app's list back; `/lista painel` returns to the pane. It reads the session's own tool inputs and the tail of background commands' output files, keeps the list in session state, and makes no network or process calls. Outside the desktop app's Code tab there is no `update_plan`, so nothing is replaced and the pane never opens.
 
 ## Instalar
 
