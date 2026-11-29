@@ -145,6 +145,13 @@ Se o log não existir ou não puder ser lido, o painel volta ao arquivo da taref
 - **Gravar a cada redesenho:** escrita em disco sem parar. A comparação sem o horário evita isso.
 - **O mod abrir o app:** vira um segundo processo, fora do invariante 11.
 
+### Acréscimo na 0.7.0: o link para o cockpit web
+
+O cockpit também roda no painel Browser do Claude Desktop, servido por `lista-fixa-cockpit --serve 4873`. O cabeçalho do painel do mod ganhou o link **Cockpit ↗** (`ENDERECO_COCKPIT` em `hooks/cockpit.ts`), um `Link` ao lado do `⋯` que aparece em todos os modelos.
+
+- **`localhost`, não `127.0.0.1`.** No app desktop, um `Link` só vira link se o endereço for `https:` ou `http://localhost`. Qualquer outro é desenhado como texto, e o motor avisa. O servidor escuta em `127.0.0.1:4873`, e `localhost` chega nele.
+- **O mod não sobe nem consulta o servidor.** Se ele não estiver rodando, o clique abre uma página que não responde. Subir o servidor pelo mod seria um segundo processo, fora do invariante 11. O caminho previsto é um LaunchAgent fora do mod.
+
 ---
 
 ## Lições de ferramenta
